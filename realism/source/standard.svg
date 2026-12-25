@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 530 106" preserveAspectRatio="none" fill="none">
+<defs>
+<linearGradient id="metal" x2="0.07" y2="1">
+ <stop stop-color="#fff4c2"/><stop offset=".17" stop-color="#df9932"/><stop offset=".45" stop-color="#faca67"/><stop offset=".78" stop-color="#986221"/><stop offset=".96" stop-color="#ffdd8e"/>
+</linearGradient>
+<linearGradient id="silk" x2=".04" y2="1">
+ <stop stop-color="BRIGHT"/><stop offset=".50" stop-color="MID"/><stop offset=".94" stop-color="DEEP"/>
+</linearGradient>
+<linearGradient id="fold">
+ <stop stop-color="#24100b" stop-opacity=".63"/><stop offset=".07" stop-color="#391600" stop-opacity=".43"/><stop offset=".16" stop-color="#000" stop-opacity=".05"/><stop offset=".27" stop-color="#ffd83b" stop-opacity=".09"/><stop offset=".49" stop-color="#000" stop-opacity="0"/><stop offset=".7" stop-color="#ffdea0" stop-opacity=".09"/><stop offset=".88" stop-color="#181035" stop-opacity=".14"/><stop offset="1" stop-color="#191024" stop-opacity=".4"/>
+</linearGradient>
+<pattern id="cloth" width="6" height="5" patternUnits="userSpaceOnUse">
+ <path d="M0 .5H6M0 3H6" stroke="#fff5da" opacity=".13" stroke-width=".95"/>
+ <path d="M1.5 0V5M4.5 0V5" stroke="#13030a" stroke-width=".82" opacity=".25"/>
+</pattern>
+<pattern id="brocade" width="15" height="10" patternUnits="userSpaceOnUse">
+ <path d="m0 5 7.5-5 7.5 5-7.5 5z" stroke="#ffcf63" stroke-width="1.15" opacity=".9"/>
+ <path d="m4.8 5 2.7-2 2.7 2-2.7 2z" fill="#ffdb86"/>
+</pattern>
+<path id="shape" d="M18 6H497L525 53 497 100H18l14-47Z"/>
+</defs>
+<path d="M55 9H2l13 44L2 97h53M482 10h46l-15 43 15 43h-46" stroke="#926424" stroke-width="2" fill="DEEP"/>
+<use href="#shape" fill="url(#silk)"/>
+<use href="#shape" fill="url(#fold)"/>
+<use href="#shape" fill="url(#cloth)" stroke="url(#metal)" stroke-width="3.7"/>
+<path d="M25 11H496M25 95H496" stroke="url(#brocade)" stroke-width="9"/>
+<path d="M26 17H492l21 36-21 36H26" stroke="#fbd677" stroke-width="1.1"/>
+<path d="M119 25V81M125 25V81" stroke="#ffd47b" opacity=".5" stroke-width="1"/>
+<path d="m452 35 23 18-23 18 12-18Z" fill="url(#metal)"/>
+<path d="m468 35 21 18-21 18" stroke="url(#metal)" stroke-width="2.8"/>
+<path d="m122 43 6 10-6 10-6-10Z" fill="#fee491"/>
+</svg>

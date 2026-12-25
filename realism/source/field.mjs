@@ -1,0 +1,228 @@
+import * as THREE from 'three'
+import {floodedTrack,disturb} from './paddy.mjs'
+import {sprayMesh} from './spray.mjs'
+import {rice} from './rice.mjs'
+import {lampLight} from './lamps.mjs'
+import {finishLine} from './heat.mjs'
+
+function vapour() {
+  return `uniform float evening;
+    float hash(vec2 p){
+      vec3 q=fract(p.xyx*vec3(.1121,.1031,.0953));
+      q+=dot(q,q.yzx+33.33);
+      return fract((q.x+q.y)*q.z);
+    }
+    float noise(vec2 p){
+      vec2 id=floor(p),f=fract(p);
+      f=f*f*(3.-2.*f);
+      return mix(mix(hash(id),hash(id+vec2(1,0)),f.x),
+                 mix(hash(id+vec2(0,1)),hash(id+1.),f.x),f.y);
+    }
+    float clouds(vec2 p){
+      float vapor=0.,weight=.481;
+      for(int i=0;i<6;i++){
+        vapor+=weight*noise(p);
+        p=mat2(1.66,-1.212,1.212,1.66)*p+vec2(4.4,17.);
+        weight*=.53;
+      }
+      return vapor;
+    }`
+}
+
+function sky(scene,center=0) {
+  const material=new THREE.ShaderMaterial({
+    side:THREE.BackSide,depthWrite:false,uniforms:{evening:{value:0}},
+    vertexShader:`varying vec3 ray;
+      void main(){
+        vec4 world=modelMatrix*vec4(position,1.);
+        ray=world.xyz-cameraPosition;
+        gl_Position=projectionMatrix*viewMatrix*world;
+      }`,
+    fragmentShader:`varying vec3 ray;
+      ${vapour()}
+      void main(){
+        vec3 v=normalize(ray);
+        float h=max(0.,v.y);
+        float d=distance(v,normalize(vec3(-.233,.021,.965)));
+        vec2 p=v.xz*vec2(2.43,3.31)/(h+.079)+vec2(.006,.002)*evening;
+        float cloud=clouds(p+noise(p*.77)*.58);
+        float edge=smoothstep(.34,.47,cloud)*(1.-smoothstep(.49,.66,cloud));
+        float low=1.-smoothstep(.03,.26,h);
+        vec3 c=mix(vec3(.935,.371,.164),vec3(.167,.172,.272),smoothstep(0.,.17,h));
+        c=mix(c,vec3(.018,.058,.139),smoothstep(.027,.314,h));
+        c=mix(c,vec3(.009,.018,.049),smoothstep(.268,.82,h));
+        vec3 shade=mix(vec3(.031,.041,.092),vec3(.328,.145,.089),low);
+        shade+=vec3(.751,.276,.087)*edge*(low+.51/(.58+3.*d));
+        c=mix(c,shade,.865*smoothstep(.38,.654,cloud));
+        c+=vec3(1.,.525,.163)*(.011/(.014+d*d))*(1.2-.64*cloud);
+        c+=vec3(8.3,3.49,1.317)*(1.-smoothstep(.015,.0179,d));
+        c=mix(vec3(.062,.039,.051),c,smoothstep(-.063,.013,v.y));
+        gl_FragColor=vec4(c,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  })
+  const dome=new THREE.Mesh(new THREE.SphereGeometry(431,48,24),material)
+  dome.name='Sky'
+  dome.position.z=center
+  dome.renderOrder=-2
+  scene.add(dome)
+  return t=>{material.uniforms.evening.value=t}
+}
+
+function light(scene,stage,resolution) {
+  const hemi=new THREE.HemisphereLight(0xe1eeff,0xb98f67,stage?.58:.427)
+  const main=new THREE.DirectionalLight(stage?0xffdfbc:0xffddbe,stage?2.52:1.68)
+  const fill=new THREE.DirectionalLight(0xadcdff,stage?.458:.562)
+  const rim=new THREE.DirectionalLight(0xff9853,stage?1.31:1.784)
+  rim.position.set(2.47,2.7,stage?-4.2:-5.7)
+  fill.position.set(4.46,5.9,.76)
+  main.castShadow=true
+  main.shadow.mapSize.set(resolution,resolution)
+  main.shadow.normalBias=stage?.014:.018
+  main.shadow.bias=stage?-.000057:-.00016
+  main.shadow.radius=stage?4.8:3.85
+  main.shadow.intensity=stage?.93:.80
+  const radius=stage?5.6:10.8
+  Object.assign(main.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.25,far:42})
+  main.shadow.camera.updateProjectionMatrix()
+  scene.add(hemi,main,main.target,rim,fill)
+  return z=>{
+    const x=stage?0:1.64
+    main.position.set(x-(stage?5.1:6.38),stage?4.58:5.82,z+(stage?6.13:12.08))
+    main.target.position.set(x,.5,z)
+  }
+}
+
+function splashSeeds(count) {
+  const f=n=>n-Math.floor(n)
+  return Array.from({length:count},(_,i)=>{
+    const a=2.399963*i,mud=i%6===0
+    const speed=.55+2.72*f(.3943*i)
+    const lift=1.08+(mud?1.62:3.03)*f(.7673*i)
+    const x=Math.cos(a),z=Math.sin(a)
+    return {x,z,speed,lift,depth:f(.813*i)-.5,birth:.112*f(.3827*i),
+      size:(mud?.019:.0098)*(.39+.87*f(.3165*i)),mud}
+  })
+}
+
+function impactWater(scene) {
+  const seed=splashSeeds(1340)
+  const surface=new THREE.MeshPhongMaterial({specular:0xba824e,shininess:58,transparent:true,opacity:.574,depthWrite:false})
+  const dropShape=new THREE.IcosahedronGeometry(1,0)
+  dropShape.setAttribute('normal',dropShape.attributes.position.clone())
+  const spray=new THREE.InstancedMesh(dropShape,surface,seed.length)
+  spray.name='Fall spray'
+  spray.frustumCulled=false
+  const dummy=new THREE.Object3D()
+  scene.add(spray)
+  const tint=new THREE.Color()
+  return ({x,y,z:t})=>{
+    spray.visible=t>0 && t<1
+    if(!spray.visible)return
+    spray.position.set(x,.071,y)
+    spray.count=0
+    for(const drop of seed) {
+      const u=t-drop.birth,h=u*(drop.lift-4.905*u)
+      if(h<=0)continue
+      const drag=drop.mud?.63:1.54
+      const r=.15+drop.speed*(-Math.expm1(-drag*u))/drag
+      dummy.position.set(drop.x*r,h,drop.z*r+drop.depth*.86+u*.44)
+      dummy.rotation.set(drop.z*.57,0,-drop.x*.47)
+      dummy.scale.set(1,1+.23*Math.abs(drop.lift-9.81*u),1).multiplyScalar(drop.size)
+      dummy.updateMatrix()
+      spray.setMatrixAt(spray.count,dummy.matrix)
+      const color=drop.mud?0x452a1b:drop.depth>0?0xb78451:0x925835
+      spray.setColorAt(spray.count++,tint.setHex(color).multiplyScalar(.66+drop.depth*.59))
+    }
+    spray.instanceMatrix.needsUpdate=true
+    if(spray.instanceColor)spray.instanceColor.needsUpdate=true
+  }
+}
+
+export function raceField(scene,landscape,spray,soil,quality) {
+  if(!scene?.isScene || !landscape.scene || !spray || !quality?.shadow)throw Error('Missing field elements')
+  const evening=sky(scene,finishLine/2)
+  scene.fog=new THREE.FogExp2(0x7588a0,.00695)
+  const water=floodedTrack(soil,quality.water)
+  const track=light(scene,false,quality.shadow)
+  const lamps=lampLight(scene,landscape.scene,water,quality.compact)
+  const landing=impactWater(scene)
+  const splashes=[0,1].map(()=>sprayMesh(spray,water.material.uniforms.normalSampler.value))
+  splashes.forEach(({mesh},i)=>{mesh.name='Spray '+i;scene.add(mesh)})
+  landscape.scene.traverse(obj=>{if(obj.isMesh)obj.receiveShadow=true})
+  scene.add(landscape.scene,water)
+  const breeze=rice(scene,quality.compact)
+  return (t,teams,z=teams[0].z)=>{
+    track(z)
+    lamps(t,z)
+    evening(t)
+    breeze(t,z)
+    disturb(water,teams,t)
+    landing(water.material.uniforms.impact.value)
+    splashes.forEach(({draw,mesh},i)=>{
+      mesh.position.set(teams[i].x,0,teams[i].z)
+      draw(t,teams[i])
+    })
+  }
+}
+
+function petals() {
+  const blade=new THREE.SphereGeometry(.013,7,5)
+  const p=blade.attributes.position
+  for(let i=0;i<p.count;i++) {
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+    p.setXYZ(i,x*(.85+32*y),y*2.12,z*.28+x*x*41+y*y*22)
+  }
+  blade.computeVertexNormals()
+  const flowers=new THREE.InstancedMesh(blade,new THREE.MeshStandardMaterial({
+    roughness:.72,color:0xffe69c,side:THREE.DoubleSide}),150)
+  const colors=[0xffc32b,0xff9b1d,0xf5dc86,0xffb623,0xcf242c].map(c=>new THREE.Color(c))
+  for(let i=0;i<flowers.count;i++)flowers.setColorAt(i,colors[i%5])
+  return flowers
+}
+
+function courtyard(hall) {
+  const clay=hall.scene.getObjectsByProperty('isMesh',true).find(mesh=>mesh.material.name==='Clay')?.material
+  if(!clay)throw Error('No laterite material for the courtyard')
+  const ground=new THREE.PlaneGeometry(64,64)
+  const uv=ground.attributes.uv
+  for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*64,uv.getY(i)*64)
+  const floor=new THREE.Mesh(ground,new THREE.MeshStandardMaterial({
+    color:0x84533f,roughness:.853,map:clay.map,normalMap:clay.normalMap,
+    normalScale:new THREE.Vector2(.56,.56),roughnessMap:clay.roughnessMap
+  }))
+  floor.name='Courtyard'
+  floor.rotation.x=-Math.PI/2
+  floor.position.y=-.734
+  floor.receiveShadow=true
+  return floor
+}
+
+export function awardField(scene,hall,resolution) {
+  if(!scene?.isScene||!hall.scene)throw Error('Missing pavilion')
+  const evening=sky(scene)
+  const glow=lampLight(scene,hall.scene,null)
+  light(scene,true,resolution)(0)
+  hall.scene.traverse(o=>{if(o.isMesh)o.receiveShadow=true})
+  scene.add(hall.scene,courtyard(hall))
+  const flowers=petals()
+  const dummy=new THREE.Object3D()
+  const fract=x=>x-Math.floor(x)
+  flowers.frustumCulled=false
+  scene.add(flowers)
+  return time=>{
+    evening(time)
+    glow(time)
+    for(let j=0;j<flowers.count;j++){
+      const t=Math.min(time,(1.52+6.65*fract(j*.618))/(.713+.34*fract(j*.167)))
+      dummy.position.set(6.43*fract(j*.373)-3.131+.27*Math.sin(t*3+j),
+        1.533+6.65*fract(j*.618)-(.713+.34*fract(j*.167))*t,1.12-3*fract(j*.857)+.19*Math.cos(t*2+j))
+      dummy.rotation.set(t*4+j,t*3.8+j,j+t)
+      dummy.scale.set(1.24,1.07,.93)
+      dummy.updateMatrix()
+      flowers.setMatrixAt(j,dummy.matrix)
+    }
+    flowers.instanceMatrix.needsUpdate=true
+  }
+}

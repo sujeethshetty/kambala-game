@@ -1,0 +1,20 @@
+{
+  "name": "kambala",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && node server/local.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "check:game": "node scripts/test-assets.mjs && bash realism/source/check.sh",
+    "lint": "tsc --checkJs --allowJs --noEmit --target es2022 --lib es2022,dom,dom.iterable --module esnext --moduleResolution bundler --skipLibCheck --noUnusedLocals --noUnusedParameters --allowUnreachableCode false realism/source/viewer.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.4",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "three": "^0.187.0",
+    "ws": "8.21.0"
+  }
+}

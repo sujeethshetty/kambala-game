@@ -1,0 +1,320 @@
+import * as THREE from 'three'
+
+function breakup() {
+  const pixels=new Uint8Array(64*64*64)
+  let seed=1651
+  for(let i=0;i<pixels.length;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0
+    pixels[i]=seed>>>24
+  }
+  const noise=new THREE.Data3DTexture(pixels,64,64,64)
+  noise.format=THREE.RedFormat
+  noise.wrapS=noise.wrapT=noise.wrapR=THREE.RepeatWrapping
+  noise.minFilter=noise.magFilter=THREE.LinearFilter
+  noise.needsUpdate=true
+  return noise
+}
+
+function film(normals,noise) {
+  // The two fans at each contact stretch in their own coordinates as the hoof lifts.
+  return new THREE.ShaderMaterial({
+    side:THREE.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,
+    uniforms:{ripples:{value:normals},fine:{value:noise},filmStrength:{value:new Float32Array(40)}},
+    vertexShader:`varying vec2 sheet; varying vec3 eye,surface;
+      uniform float filmStrength[40];
+      varying float density;
+      void main(){
+        sheet=uv;
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        eye=-p.xyz;
+        surface=normalMatrix*normal;
+        float near=projectionMatrix[3][2]/(projectionMatrix[2][2]-1.);
+        float reach=smoothstep(0.,.67,-p.z-near);
+        density=reach*filmStrength[gl_VertexID/588]*smoothstep(.047,.112,position.y);
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader:`varying vec2 sheet; varying vec3 eye,surface;
+      uniform sampler2D ripples;
+      uniform highp sampler3D fine;
+      varying float density;
+      void main(){
+        vec3 patchUV=vec3(sheet,density);
+        float grain=texture(fine,patchUV*vec3(2.83,1.63,.15)).r;
+        float tear=texture(fine,patchUV*vec3(.282,.105,.037)).r;
+        float vein=texture(fine,patchUV*vec3(.64,.076,.08)).r;
+        vec2 chop=texture2D(ripples,sheet*vec2(.81,.34)).xy-.5;
+        chop+=.324*(vec2(grain,tear)-.5);
+        float height=sheet.y+.17*chop.x;
+        float across=abs(2.*sheet.x-1.);
+        float thin=smoothstep(.32,1.,height);
+        float trim=smoothstep(-.093,.223,sheet.y)*(1.-smoothstep(.65,1.,across));
+        float depth=.807+.443*(tear-.5)+.249*(vein-.5)-height;
+        float edge=smoothstep(-.07,.053,depth);
+        float rim=1.-smoothstep(.002,.061,abs(depth));
+        vec3 n=dot(surface,surface)>.0001?normalize(surface):vec3(0.,1.,0.);
+        n=normalize(n*sign(dot(n,eye)+.0001)+vec3(chop*.96,.017));
+        float grazing=pow(max(0.,1.-abs(dot(normalize(eye),n))),2.);
+        float foam=smoothstep(.143,.434,chop.y+.141*thin+.2*rim);
+        float glint=pow(max(0.,dot(n,normalize(vec3(-.42,.31,1.)))),65.);
+        vec3 tint=mix(vec3(.071,.032,.016),vec3(.384,.203,.097),.22+.36*thin+foam*.42);
+        vec3 sky=vec3(.723,.476,.29);
+        tint+=sky*(.129*grazing+glint*1.82+.146*foam+.223*rim);
+        float tearOut=smoothstep(.18,.62,.35*grain+.47*vein+.49*tear-.145*thin);
+        float alpha=density*trim*edge*(.384+.141*grazing+.222*foam+.153*rim)*tearOut;
+        gl_FragColor=vec4(tint,alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  })
+}
+
+function mist(noise) {
+  // Each small moving volume represents the subpixel droplets around a spray jet.
+  const mat=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,uniforms:{chop:{value:noise}},
+    vertexShader:`varying vec3 at,eye,outward;
+      varying float age;
+      void main(){
+        vec4 p=instanceMatrix*vec4(position,1.);
+        vec4 view=modelViewMatrix*p;
+        at=position+instanceColor.gbb;
+        outward=normalMatrix*position;
+        age=instanceColor.r;
+        eye=-view.xyz;
+        gl_Position=projectionMatrix*view;
+      }`,
+    fragmentShader:`varying vec3 at,eye,outward;
+      varying float age;
+      uniform highp sampler3D chop;
+      void main(){
+        vec3 n=normalize(outward);
+        float a=texture(chop,at*.116+vec3(.163*age,0.,0.)).r;
+        float b=texture(chop,at*.518+vec3(.017*a,.103*age,0.)).r;
+        float c=texture(chop,at*1.79-.328*age).r;
+        float noise=smoothstep(.265,.802,a*.413+b*.874+c*.569-.41);
+        float density=max(0.,dot(n,normalize(eye)));
+        float alpha=density*density*noise*(1.-smoothstep(.18,.77,age));
+        vec3 tint=mix(vec3(.128,.056,.022),vec3(.582,.331,.168),.18+b*.76);
+        float light=.83+.18*n.y+.34*c;
+        gl_FragColor=vec4(tint*light,.103*alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  })
+  const clouds=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,1),mat,40*28)
+  clouds.name='Fine spray'
+  clouds.setColorAt(0,new THREE.Color())
+  clouds.instanceColor.setUsage(THREE.DynamicDrawUsage)
+  clouds.frustumCulled=false
+  clouds.layers.set(1)
+  clouds.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  return clouds
+}
+
+function droplets(name,clay) {
+  const color=clay?0x603c27:0xb38152
+  const mat=new THREE.MeshStandardMaterial({color,roughness:clay?.52:.27,envMapIntensity:.52,
+    transparent:!clay,opacity:clay?1:.389,depthWrite:clay})
+  const shape=new THREE.IcosahedronGeometry(1)
+  if(!clay)shape.setAttribute('normal',shape.attributes.position.clone())
+  const drops=new THREE.InstancedMesh(shape,mat,40*(clay?26:244))
+  drops.frustumCulled=false
+  drops.name=name
+  if(!clay)drops.layers.set(1)
+  drops.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+  return drops
+}
+
+// Two perforated fans per strike and three concentric rows for the wake.
+// Four cycles cover the longest flight at the 13.5 m/s speed limit.
+function geometry(random) {
+  const geo=new THREE.BufferGeometry()
+  const n=40*(588+102),indices=[]
+  const uv=new THREE.BufferAttribute(new Float32Array(n*2),2)
+  const normal=new THREE.BufferAttribute(new Float32Array(n*3),3)
+  for(let i=0;i<40*588;i++) {
+    const row=Math.floor(i/42)%7,column=i%42
+    uv.setXY(i,column/41,row/6)
+    if(row===6 || column===41 || (row>=4 && random()<.14))continue
+    indices.push(i,i+1,i+42,i+1,i+43,i+42)
+  }
+  const split=indices.length
+  for(let i=40*588;i<n;i++){
+    const ring=i-40*588,theta=2*Math.PI*(ring%34)/33
+    const row=Math.floor(ring/34)%3,tilt=(row-1)*.63
+    normal.setXYZ(i,tilt*Math.cos(theta),Math.sqrt(1-tilt*tilt),tilt*Math.sin(theta))
+    if(row<2 && ring%34<33)indices.push(i,i+1,i+34,i+1,i+35,i+34)
+  }
+  geo.setAttribute('uv',uv)
+  geo.setAttribute('normal',normal)
+  geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(n*3),3).setUsage(THREE.DynamicDrawUsage))
+  geo.setIndex(indices)
+  geo.addGroup(0,split,0)
+  geo.addGroup(split,indices.length-split,1)
+  return geo
+}
+
+function burst(random) {
+  const drops=Array.from({length:270},(_,i)=>{
+    const clay=i<26,lift=random()<.41
+    return {clay,delay:(lift?.051:.001)+random()*(lift?.05:.033),
+      vx:(random()<.81?1:-1)*(.26+3.08*random()),vz:lift?-3.29+2.87*random():.31+6.94*random(),
+      vy:1.63+(clay?2.21:3.96)*random(),size:clay?.004+.013*random():.002+.0083*random(),
+      tint:.23+.77*random()**2}
+  })
+  const arc=random()*.52+.081
+  const fans=Array.from({length:84},(_,i)=>{
+    const u=(i%42)/41,angle=arc+u*2.74-1.34+(i>=42?.54:0)
+    const spread=1.511+.245*Math.sin(9*u+arc)+.137*random()
+    const crest=(.067+Math.sin(Math.PI*u))**.44*(.945+.142*Math.cos(17*u+arc)+.104*random())
+    return {x:Math.cos(angle)*spread,z:-Math.sin(angle)*spread,vy:crest*(i>=42?4.75:3.65)}
+  })
+  return {drops,fans,serial:-1,born:0,scale:0,x:0,z:0,age:0}
+}
+
+function plume(hit,clouds,pose,tint) {
+  const side=Math.sign(hit.x)
+  for(let j=26;j<54;j++){
+    const d=hit.drops[j]
+    const t=hit.age-d.delay
+    if(t<=0 || t>.78)continue
+    const lift=d.vy*hit.scale
+    const h=t*(lift-4.905*t)
+    const drift=hit.scale*(-Math.expm1(-1.82*t))/1.82
+    const x=hit.x+side*d.vx*drift
+    if(h<=0 || Math.abs(x)>2.65)continue
+    const r=Math.min(1,h*9)*(.096+.269*t)*(.711+.52*d.tint)*hit.scale
+    pose.makeScale(.94*r,1.46*r,1.28*r)
+    pose.elements[4]=side*.16*d.vx*r
+    pose.elements[6]=.132*d.vz*r
+    pose.setPosition(x,.071+h,hit.z+d.vz*drift)
+    clouds.setMatrixAt(clouds.count,pose)
+    clouds.setColorAt(clouds.count++,tint.setRGB(t,d.tint*41,d.vy))
+  }
+}
+
+function scatter(hit,water,earth,pose,tint) {
+  const side=Math.sign(hit.x)
+  for(const d of hit.drops){
+    const t=hit.age-d.delay
+    if(t<0)continue
+    const lift=d.vy*hit.scale
+    const height=t*(lift-4.905*t)
+    if(height<=0)continue
+    const drag=d.clay?.63:1.5
+    const drift=hit.scale*(-Math.expm1(-drag*t))/drag
+    const x=hit.x+side*d.vx*drift,z=hit.z+d.vz*drift
+    if(Math.abs(x)>2.83)continue
+    const r=d.size*hit.scale*Math.min(1,height*39)*(d.clay?.96:.804)
+    const drops=d.clay?earth:water
+    pose.makeScale(r,r*(1+.211*Math.abs(lift-9.81*t)),r)
+    pose.elements[4]=side*d.vx*r*.17
+    pose.elements[6]=d.vz*r*.23
+    pose.setPosition(x,.071+height,z)
+    drops.setMatrixAt(drops.count,pose)
+    drops.setColorAt(drops.count++,tint.setScalar(d.tint))
+  }
+}
+
+function normals(p,normal,first) {
+  const tangent=new THREE.Vector3(),across=new THREE.Vector3(),point=new THREE.Vector3()
+  for(let j=0;j<588;j++){
+    const k=first+j,row=Math.floor(j/42)%7,col=j%42
+    tangent.fromBufferAttribute(p,col===41?k:k+1).sub(point.fromBufferAttribute(p,col?k-1:k))
+    across.fromBufferAttribute(p,row===6?k:k+42).sub(point.fromBufferAttribute(p,row?k-42:k))
+    point.crossVectors(tangent,across)
+    if(point.lengthSq()<1e-15)point.set(0,1,0)
+    else point.normalize()
+    normal.setXYZ(k,point.x,point.y,point.z)
+  }
+}
+
+function sheets(hit,p,i) {
+  const side=Math.sign(hit.x)
+  const first=i*588
+  for(let j=0;j<588 && hit.age<.86;j++) {
+    const row=Math.floor(j/42)%7,col=j%42
+    const release=j>=294
+    const fan=hit.fans[col+(release?42:0)]
+    const t=hit.age-(release?.057:0)
+    const u=row/6
+    const reach=(.071+t)*(.18+.52*u+.3*u**3)*hit.scale
+    const y=.047+u*(t*(fan.vy*hit.scale-4.905*t)+.035)
+    const run=(release?-1.33:3.13)*u*u*hit.scale*(-Math.expm1(-1.42*t))/1.42
+    p.setXYZ(first+j,hit.x+side*reach*fan.x,t>0?Math.max(.008,y):0,hit.z+reach*fan.z+run)
+  }
+  for(let j=0;j<102;j++){
+    const row=Math.floor(j/34)-1,angle=Math.PI*2*(j%34)/33
+    const r=(.114+.91*hit.age+.028*row)*(1+.056*Math.sin(7*angle+hit.age*6)+.067*Math.cos(4*angle-hit.age*3))
+    const height=.062+(row===0?.039:0)*Math.exp(-1.68*hit.age)*hit.scale*(.81+.35*Math.cos(13*angle))
+    p.setXYZ(40*588+i*102+j,hit.x+Math.cos(angle)*r,height,hit.z+Math.sin(angle)*r)
+  }
+}
+
+function contact(team,mark,hit,slot,time,speed,reset) {
+  const [x,y,phase,size]=mark
+  // The sample is the start of ground contact. The foot enters the shallow
+  // water before it plants at this patch of earth.
+  const lead=slot%10>=8?.0775:.105
+  const n=Math.floor(team.phase-phase+lead)
+  const serial=n-((n+4-Math.floor(slot/10))%4)
+  const lag=(team.phase-phase+lead-serial)*4.21
+  if(serial<0 || lag>team.distance+.0001)return false
+  if(reset || serial!==hit.serial){
+    hit.serial=serial
+    hit.born=time-lag/Math.max(.18,speed)
+    hit.scale=Math.min(1.087,Math.sqrt(speed/11.56))*size**.47
+  }
+  hit.age=time-hit.born
+  hit.x=x
+  hit.z=-y-lag+lead*4.21
+  if(slot%10>=8 && team.fall>.12 && hit.age<team.fall-.12)return false
+  return hit.age>=0 && hit.age<1.31
+}
+
+export function sprayMesh(marks,ripples) {
+  if(marks?.Red?.length!==10 || marks?.Indigo?.length!==10 || !ripples?.isTexture)throw Error('Missing strike measurements')
+  let seed=6217
+  const random=()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}
+  const events=Array.from({length:40},()=>burst(random))
+  const wake=new THREE.MeshPhongMaterial({color:0x946238,opacity:.257,transparent:true,
+    depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true})
+  const noise=breakup()
+  const filmLayer=film(ripples,noise)
+  const strength=filmLayer.uniforms.filmStrength.value
+  const mesh=new THREE.Mesh(geometry(random),[filmLayer,wake])
+  const beads=droplets('Water beads',false),clods=droplets('Clods',true),clouds=mist(noise)
+  const pose=new THREE.Matrix4(),tint=new THREE.Color()
+  const {position:p,normal}=mesh.geometry.attributes
+  normal.setUsage(THREE.DynamicDrawUsage)
+  mesh.frustumCulled=false
+  mesh.add(beads,clods,clouds)
+  let last=-1,distance=0,owner=''
+  return {mesh,draw(time,team){
+    if(!Number.isFinite(time+team?.distance+team?.speed+team?.phase) || !marks[team.prefix])throw Error('Invalid splash time')
+    mesh.visible=team.strength>.04
+    const dt=time-last,dx=team.distance-distance
+    const reset=owner!==team.prefix || dt<0 || dt>.2 || dx<0 || last<0
+    const speed=!reset && dt>0?Math.max(0,dx/dt):team.speed
+    last=mesh.visible?time:-1
+    owner=team.prefix
+    distance=team.distance
+    if(!mesh.visible)return
+    beads.count=clods.count=clouds.count=0
+    p.array.fill(0)
+    strength.fill(0)
+    events.forEach((hit,i)=>{
+      if(!contact(team,marks[owner][i%10],hit,i,time,speed,reset))return
+      strength[i]=1-THREE.MathUtils.smoothstep(hit.age,.258,.627)
+      sheets(hit,p,i)
+      if(strength[i]>0)normals(p,normal,i*588)
+      scatter(hit,beads,clods,pose,tint)
+      plume(hit,clouds,pose,tint)
+    })
+    p.needsUpdate=normal.needsUpdate=true
+    for(const drops of [beads,clods,clouds]){
+      drops.instanceMatrix.needsUpdate=true
+      if(drops.instanceColor)drops.instanceColor.needsUpdate=true
+    }
+  }}
+}
