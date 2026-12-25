@@ -1,0 +1,23 @@
+# Dependencies and local settings
+node_modules/
+.env
+.env.*
+.vercel/
+.DS_Store
+*.log
+
+# The web build and the test fixtures are generated locally.
+/public/index.html
+/public/game.js
+/realism/assets/
+coverage/
+dist/
+
+# Working models, raw captures and deployment archives
+*.blend
+*.blend[0-9]
+*.mov
+*.mp4
+!/public/Kambala.mp4
+*.zip
+*.tar.gz
