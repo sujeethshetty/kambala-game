@@ -1,4 +1,5 @@
 import {hitDelay,championshipWin} from './heat.mjs'
+import {finished} from './controls.mjs'
 import {fieldSound} from './ambience.mjs'
 import {demoStroke,finishHold,previewDistance,raceTime} from './show.mjs'
 
@@ -152,7 +153,7 @@ function connectAudio(Device,bytes,onScore,abort,fail) {
 
 function music(s,score,mode,output,sources) {
   const end=mode==='demo'?score.duration:mode==='award'?0:raceTime-.3
-  const offset=mode==='award'?raceTime+s.after-finishHold:s.time%end
+  const offset=mode==='award'?raceTime+s.podiumTime:s.time%end
   play(output,score,sources,offset,end,s.rate)
 }
 
@@ -204,7 +205,10 @@ export function soundTrack(bytes,fail,Device=typeof AudioContext==='undefined'?n
     }
   }
   function update(s,previous,priorMode=s.mode) {
-    if(!audio || !s.sound || !s.playing)return stop()
+    if(!audio || !s.sound)return stop()
+    const victory=s.mode==='race' && s.after>=finishHold && championshipWin(s.game)
+    if(victory && (!Number.isFinite(s.podiumTime)||s.podiumTime>=6))return stop()
+    if(!s.playing && !(victory && finished(s)))return stop()
     const {output,effects}=audio
     if(s.mode==='countdown') {
       audio.field?.stop()
@@ -221,7 +225,6 @@ export function soundTrack(bytes,fail,Device=typeof AudioContext==='undefined'?n
       play(output,effects.finish,sources,s.after)
       return
     }
-    const victory=championshipWin(s.game) && s.after>=finishHold
     if(finish && !victory)return stop()
     const mode=victory?'award':s.mode
     if(score && mode!==section){

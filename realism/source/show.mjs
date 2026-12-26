@@ -78,6 +78,18 @@ function crowdNormals(geometry) {
   normal.needsUpdate=true
 }
 
+// Instances move between the two batches. A single cached bounding sphere
+// would go stale, especially for the water camera on the opposite bank.
+function crowdVolume(batch){
+  const bounds=[]
+  batch.frustumCulled=true
+  batch.intersectsFrustum=frustum=>{
+    for(let i=0;i<batch.count;i++)if(frustum.intersectsSphere(bounds[i]))return true
+    return false
+  }
+  return bounds
+}
+
 function cheerBank(parent,model,seats,offset,compact) {
   const geometry=model.source.geometry.clone()
   const attr=geometry.attributes.position
@@ -89,12 +101,12 @@ function cheerBank(parent,model,seats,offset,compact) {
   normal.setUsage(THREE.DynamicDrawUsage)
   const batch=new THREE.InstancedMesh(geometry,model.source.material,seats.length)
   reactToRace(batch,model.source)
-  batch.frustumCulled=false
   batch.castShadow=batch.receiveShadow=true
   // Layer one is visible to the player but excluded from the water's mirror camera.
   const far=batch.clone()
   far.layers.set(1)
   far.castShadow=far.receiveShadow=false
+  const local=crowdVolume(batch),distant=crowdVolume(far)
   const cloth=[0xffe395,0xbf8154,0x9278c1,0xf6efdd,0x63b999,0xdf72ae,0xff945f,
     0x63abdb,0xc2de76,0xfabbb2,0xb0828e,0x93bae8,0xeab65f,0x7dd4d9]
   const transforms=seats.map(([,x,y,z,yaw,size,build],i)=>({
@@ -111,6 +123,8 @@ function cheerBank(parent,model,seats,offset,compact) {
       const distance=Math.abs(matrix.elements[14]-z)
       if(distance>=(compact?48:67) || (distance>=(compact?10:18) && !volume.intersectsSphere(bounds)))continue
       const target=distance<reflected?batch:far
+      const active=target===batch?local:distant
+      active[target.count]=bounds
       target.setMatrixAt(target.count,matrix)
       target.setColorAt(target.count++,tint)
     }
@@ -147,7 +161,9 @@ function stands(scene,crowd,placements,compact,teams) {
   const view=new THREE.Frustum(),clip=new THREE.Matrix4()
   const bounds=new THREE.Box3()
   const rice=scene.getObjectByName('Rice').children
-  return (time,z,camera)=>{
+  const shadow=scene.children.find(light=>light.isDirectionalLight && light.castShadow).shadow
+  let previousCasters
+  return (time,z,camera,frozen=false)=>{
     camera.updateMatrixWorld()
     view.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     // Include the moving cane, the trailing runner and their mirror image.
@@ -160,6 +176,11 @@ function stands(scene,crowd,placements,compact,teams) {
     for(const plants of rice)plants.visible=plants.visible && view.intersectsBox(plants.boundingBox)
     const reflected=compact?7.35:Math.abs(camera.matrixWorld.elements[10])>.6?18:10.5
     banks.forEach(draw=>draw(time,z,view,reflected))
+    // The orbit keeps the same pose but changes which spectators cast shadows.
+    const casters=frozen?[time,reflected,...teams.map(t=>[t.x,t.z,t.root.visible])].join('/'):null
+    shadow.autoUpdate=!frozen
+    if(frozen && casters!==previousCasters)shadow.needsUpdate=true
+    previousCasters=casters
   }
 }
 
@@ -506,17 +527,28 @@ async function models(load,names,optimizer) {
 
 function ceremony(award,quality,surfaces,load,optimizer){
   let dance,pending
-  async function prepare(){
+  async function prepare(warm){
     const cast=await models(load,['Pavilion','Champion','BlueChampion','CrimsonDance','EmeraldDance'],optimizer)
     surfaces.apply(cast)
     const start=_prize(award,cast,quality)
     pavilionPlants(award,surfaces.soil)
     eveningLight(award)
+    if(warm){
+      const camera=new THREE.PerspectiveCamera(28,16/9,.04,668)
+      camera.position.set(0,1.45,10.96)
+      camera.layers.enable(1)
+      camera.userData.compact=quality.compact
+      const heroes=[cast.Champion.scene,cast.BlueChampion.scene]
+      award.add(...heroes)
+      try{await warm({scene:award,camera})}
+      finally{award.remove(...heroes)}
+    }
     dance=start
   }
   return {
-    prepareStage(){
-      if(!pending)pending=prepare().catch(error=>{pending=null;throw error})
+    prepareStage(warm){
+      if(warm!==undefined && typeof warm!=='function')throw TypeError('Invalid stage preparation')
+      if(!pending)pending=prepare(warm).catch(error=>{pending=null;throw error})
       return pending
     },
     ready:()=>Boolean(dance),
@@ -573,7 +605,7 @@ function views(camera,race,award,run,stage){
         const t=Math.min(after,finishHold)
         const z=run.game(state,finishTravel(t))
         photoFinish(camera,z,t,aspect,state.status==='won')
-        run.cheer(state.time+finishTravel(t),z,camera)
+        run.cheer(state.time+finishTravel(t),z,camera,t<=2.45)
         return {scene:race,camera,angle:'Finish'}
       }
       const elapsed=fall?Math.min(after,2.45):0

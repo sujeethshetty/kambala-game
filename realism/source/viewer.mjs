@@ -5,6 +5,8 @@ import {session,step,press,finished,showResult,resultReady,roundLabel,outcome} f
 import {hitDelay,finishLine,championshipWin} from './heat.mjs'
 import {soundTrack} from './audio.mjs'
 import {photography} from './photography.mjs'
+import {podiumClock} from './pacing.mjs'
+import {stageLoader,warmFrame} from './warmup.mjs'
 import {lobby} from './lobby.mjs'
 import {entrance} from './entrance.mjs'
 import {racePads,viewMenu,screenBudget} from './input.mjs'
@@ -210,13 +212,17 @@ function controls(el,s,send) {
 }
 
 function clock(s,audio,show) {
-  const waiting=()=>s.mode==='demo' && s.time>=raceTime && !show.stageReady() && !s.stageError
+  const podium=podiumClock(s)
+  let demoShown=false
+  const waiting=()=>s.mode==='demo' && s.time>=raceTime && !s.stageError && (!show.stageReady() || !demoShown)
   const online=lobby(element,s,audio)
   let last=performance.now()
-  function advance(now) {
+  function advance(now,draw=false) {
     const previous=s.time,mode=s.mode
     if(!online.advance() && !waiting())step(s,Math.max(0,now-last)*.001)
     last=Math.max(now,last)
+    if(s.mode!=='demo' || s.time<raceTime)demoShown=false
+    if(draw)podium.advance(now)
     if(waiting())audio.stop()
     else audio.update(s,previous,mode)
   }
@@ -233,14 +239,21 @@ function clock(s,audio,show) {
     if(!waiting())audio.update(s,s.time)
     s.dirty=true
   }
-  return {advance,send,dispose:online.dispose}
+  function presented(angle){
+    podium.presented(angle)
+    if(s.mode==='demo' && angle==='Trophy' && !demoShown){
+      demoShown=true
+      last=Math.max(last,performance.now())
+    }
+  }
+  return {advance,send,presented,after:podium.after,dispose:online.dispose}
 }
 
-function shot(show,s,aspect,now,held) {
+function shot(show,s,aspect,now,after) {
   if(s.mode==='demo')return show.update(s.time,aspect,s.view)
   if(s.mode==='ready')return show.start(s.game,null,aspect,now*.001)
   if(s.mode==='countdown')return show.start(s.game,s.time,aspect)
-  return show.game(s.game,held===null?s.after:finishHold+6+held,aspect,s.view)
+  return show.game(s.game,after,aspect,s.view)
 }
 
 function display(el) {
@@ -248,49 +261,25 @@ function display(el) {
   return screenBudget(Math.max(1,el.clientWidth),Math.max(1,el.clientHeight),window.devicePixelRatio||1,touch)
 }
 
-function stageLoader(s,show,files){
-  let started=false,closed=false
-  function finish(error){
-    if(closed)return
-    if(error){
-      console.error('Celebration unavailable',error)
-      s.stageError=true
-    }
-    s.dirty=true
-    files.close()
-  }
-  return {
-    update(){
-      if(started || s.mode==='ready')return
-      started=true
-      show.prepareStage().then(()=>finish(null),finish)
-    },
-    close(){
-      closed=true
-      files.close()
-    }
-  }
-}
-
 function drawScene(el,renderer,s,show,look,stage,timer,title,resize,reduce){
   const reader=element('#reader')
-  let previousDraw=-100,heldAt=null
+  let previousDraw=-100
   renderer.setAnimationLoop(now=>{
     if(reader.open)return
-    const hold=!reduce && show.stageReady() && finished(s) && championshipWin(s.game)
+    const hold=show.stageReady() && finished(s) && championshipWin(s.game) && (!reduce || (s.podiumTime??0)<6)
     const idle=s.mode==='ready'||hold
     if(!s.playing && !s.dirty && (!idle||document.hidden||now-previousDraw<(hold?41:32)))return
     previousDraw=now
-    timer.advance(now)
+    timer.advance(now,true)
     stage.update()
     if(title.layout(s.mode==='ready'))resize()
     const aspect=el.clientWidth/Math.max(1,el.clientHeight)
-    heldAt=hold && finished(s) ? (heldAt??now) : null
-    const frame=shot(show,s,aspect,now,heldAt===null?null:(now-heldAt)*.001)
+    const frame=shot(show,s,aspect,now,timer.after())
     frame.camera.userData.reduceMotion=reduce
     title.compose(frame,now)
     look.focus(frame.camera)
     renderer.render(frame.scene,frame.camera)
+    timer.presented(frame.angle)
     hud(s,frame.angle)
     s.dirty=false
   })
@@ -305,7 +294,7 @@ function start(el,renderer,show,raw,look,files) {
     element('#sound').disabled=true
   })
   element('#sound').disabled=!s.sound
-  const stage=stageLoader(s,show,files)
+  const stage=stageLoader(s,show,files,renderer)
   const timer=clock(s,audio,show)
   controls(el,s,timer.send)
   const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -359,7 +348,8 @@ async function open() {
     files=gameAssets(quality.compact?sets.compact:sets.desktop,element('#loading progress'))
     look=photography(renderer)
     const show=await createShow(files.load,quality,true)
-    const raw=await files.load('Preview.wav')
+    const frame=show.start(session().game,null,el.clientWidth/Math.max(1,el.clientHeight))
+    const [raw]=await Promise.all([files.load('Preview.wav'),warmFrame(renderer,frame)])
     start(el,renderer,show,raw,look,files)
   } catch(error) {
     files?.close()

@@ -63,9 +63,15 @@ function requests(manifest,fetcher,signal,progress){
     pending.set(name,fetchOne(name).catch(error=>({error})))
   }
   first.forEach(queue)
-  return async (name,retry=false)=>{
+  let queued=false
+  function prefetchStage(){
+    if(queued || signal.aborted)return
+    queued=true
+    names.filter(later).forEach(queue)
+  }
+  async function take(name,retry=false){
     if(retry)return fetchOne(name)
-    if(!pending.has(name) && later(name))names.filter(later).forEach(queue)
+    if(later(name))prefetchStage()
     const entry=pending.get(name)
     if(!entry)throw Error('Unexpected asset '+name)
     pending.delete(name)
@@ -73,13 +79,14 @@ function requests(manifest,fetcher,signal,progress){
     if(result.error)throw result.error
     return result
   }
+  return {take,prefetchStage}
 }
 
 export function gameAssets(manifest,progress,fetcher=fetch,WorkerType=globalThis.Worker){
   if(!manifest || !progress || typeof fetcher!=='function' || Object.keys(manifest).length!==20)throw TypeError('Missing asset manifest')
   const controller=new AbortController()
   const {signal}=controller
-  const take=requests(manifest,fetcher,signal,progress)
+  const {take,prefetchStage}=requests(manifest,fetcher,signal,progress)
   const job=unpacker(WorkerType)
   async function read(name){
     try{
@@ -91,6 +98,7 @@ export function gameAssets(manifest,progress,fetcher=fetch,WorkerType=globalThis
     }
   }
   return {
+    prefetchStage,
     async load(name){
       if(signal.aborted)throw Error('Asset reader closed')
       if(!Object.hasOwn(manifest,name))throw Error('Unknown asset '+name)

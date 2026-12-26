@@ -118,6 +118,9 @@ function droplets(name,clay) {
   const shape=new THREE.IcosahedronGeometry(1)
   if(!clay)shape.setAttribute('normal',shape.attributes.position.clone())
   const drops=new THREE.InstancedMesh(shape,mat,40*(clay?26:244))
+  // Compile the instanced colour path before the first hoof lands.
+  drops.setColorAt(0,new THREE.Color())
+  drops.instanceColor.setUsage(THREE.DynamicDrawUsage)
   drops.frustumCulled=false
   drops.name=name
   if(!clay)drops.layers.set(1)

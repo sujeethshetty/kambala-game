@@ -62,6 +62,7 @@ async function checkLevels() {
     audio.update(s,.33)
     assert.equal(heard.filter(([length])=>length===37.25).length,1,'No trophy music before the final')
     s.game.round=3
+    s.podiumTime=0
     audio.update(s,.33)
     s.mode='demo'
     s.game.status='racing'

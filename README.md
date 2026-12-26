@@ -35,6 +35,8 @@ npm run check:game
 - The 20 files under `public/assets/` hold the compressed 3D models, lighting, materials, contact data and original audio. The scene tests unpack them locally into `realism/assets/`. The MP4 is a fallback for browsers without WebGL 2.
 - The first build prepares full and compact models. Unchanged models are reused on subsequent builds. Each browser requests 15 opening assets, about 55.9 MB on desktop or 43.7 MB on compact devices. These figures exclude the page and JavaScript.
 - The five celebration assets download after the first race or demo starts. Content-specific URLs let the browser reuse unchanged data on later visits. The generated files include both model sets, so the full build directory is larger than one player's download.
+- During initial loading the renderer prepares race shaders with a small offscreen draw. At the first break between races it prepares the pavilion and both winners. The demo prepares the stage directly because it has no intermission.
+- The photo finish lasts 3.35 seconds. The six-second dance and its music start together on the frame following the first podium draw. A delayed stage leaves the race result and rematch controls available.
 - `npm test` checks the web build, multiplayer service and client controls. `npm run check:game` checks movement, light, water, camera views and mobile geometry.
 
 ## Artwork

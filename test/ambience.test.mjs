@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {soundTrack} from '../realism/source/audio.mjs'
 import {startHeat} from '../realism/source/heat.mjs'
-import {raceTime} from '../realism/source/show.mjs'
+import {raceTime,finishHold} from '../realism/source/show.mjs'
 
 function param(){
   return {value:0,setTargetAtTime(value,time,smoothing){
@@ -50,6 +50,29 @@ async function setup(t,failAt=0){
   t.after(()=>audio.close())
   return {audio,s,active:()=>voices.filter(v=>!v.stopped),nodes,buffers}
 }
+
+for(const online of [false,true])test('the podium score waits for a presented frame, online='+online,async t=>{
+  const {audio,s,nodes}=await setup(t)
+  const offsets=()=>nodes.filter(n=>n.buffer?.duration===37.25).map(n=>n.offset)
+  Object.assign(s.game,{round:3,status:'won',winner:'red',score:{red:2,blue:1},online,photoFinish:true})
+  s.after=finishHold-.2
+  audio.update(s,6)
+  s.after=finishHold+1.4
+  audio.update(s,6)
+  assert.deepEqual(offsets(),[],'Music started over the finish')
+  s.podiumTime=0
+  audio.update(s,6)
+  assert.deepEqual(offsets(),[raceTime],'The opening beat was skipped')
+  s.after=finishHold+6.5
+  s.playing=false
+  s.podiumTime=5.1
+  audio.update(s,6)
+  assert.deepEqual(offsets(),[raceTime])
+  assert.equal(nodes.find(n=>n.buffer?.duration===37.25).stopped,undefined)
+  s.podiumTime=6
+  audio.update(s,6)
+  assert.ok(nodes.find(n=>n.buffer?.duration===37.25).stopped)
+})
 
 test('the nearest grandstand swells as the camera passes and stereo follows the view',async t=>{
   const {audio,s,active}=await setup(t)

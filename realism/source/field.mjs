@@ -116,6 +116,8 @@ function impactWater(scene) {
   dropShape.setAttribute('normal',dropShape.attributes.position.clone())
   const spray=new THREE.InstancedMesh(dropShape,surface,seed.length)
   spray.name='Fall spray'
+  spray.setColorAt(0,new THREE.Color())
+  spray.instanceColor.setUsage(THREE.DynamicDrawUsage)
   spray.frustumCulled=false
   const dummy=new THREE.Object3D()
   scene.add(spray)
