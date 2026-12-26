@@ -68,6 +68,34 @@ function contacts() {
     }`
 }
 
+// The same hoof hits as the spray sheets, repeated at the measured stride.
+// Only the nearest stride on this side of the yoke can reach the fragment.
+function wakeRings() {
+  return `uniform vec4 hoofTrail[16];
+    vec2 wakeRings(vec2 p,vec2 chop){
+      vec2 tilt=vec2(0.);
+      for(int j=0;j<2;j++){
+        vec2 d=p-pairs[j].xy;
+        if(churn[j]<.01 || abs(d.x)>2.63 || d.y>1.4 || d.y< -20.)continue;
+        int first=8*j+(d.x<0.?0:4);
+        for(int k=0;k<4;k++){
+          vec4 hit=hoofTrail[first+k];
+          float stride=floor((p.y-hit.y)/4.21+.5);
+          float z=hit.y+4.21*stride;
+          float age=(hit.z-z)*hit.w;
+          if(stride<0. || age<0. || age>2.)continue;
+          vec2 v=p-vec2(hit.x,z);
+          float range=length(v);
+          float wave=range-.087-.61*age+.039*chop.x;
+          float band=exp(-48.*wave*wave)*sin(38.*wave);
+          float fade=smoothstep(.0,.13,age)*(1.-smoothstep(.42,2.,age));
+          tilt+=v/max(range,.015)*(.075*band*fade*churn[j])*(.75+.61*chop.y);
+        }
+      }
+      return tilt;
+    }`
+}
+
 function landing() {
   return `uniform vec3 impact;
     vec3 landingWave(vec2 p,vec2 chop) {
@@ -136,6 +164,8 @@ function surface() {
       vec2 broken=texture2D(normalSampler,p*vec2(.81,.766)+time*vec2(.064,.097)).xy-.5;
       vec3 wave=landingWave(p,broken);
       vec2 slope=gust*.105+ripple*.071+touch.xy+turbulence*(broken*.715+ripple*.39)+wave.xy;
+      vec2 trail=wakeRings(p,broken+gust*.5);
+      slope+=trail;
       turbulence=min(1.2,turbulence+wave.z);
       vec3 n=normalize(vec3(slope.x,1.,slope.y));
       vec3 view=eye-worldPosition.xyz;
@@ -153,6 +183,7 @@ function surface() {
       scatter*=1.+.69*turbulence;
       float froth=smoothstep(.198,.46,broken.x+gust.y*.296)*turbulence;
       scatter+=vec3(.458,.295,.177)*froth;
+      scatter+=vec3(.089,.062,.035)*smoothstep(.013,.051,length(trail))*(.61+broken.y);
       float shadow=getShadowMask();
       scatter+=vec3(.043,.022,.008)*caustic(p,n,turbulence)*shadow;
       vec3 ray=reflect(-sunDirection,n);
@@ -179,10 +210,11 @@ export function floodedTrack(soil,width=1280) {
   mat.uniforms.churn={value:new THREE.Vector2()}
   mat.uniforms.impact={value:new THREE.Vector3(0,0,-1)}
   mat.uniforms.soles={value:Array.from({length:20},()=>new THREE.Vector4())}
+  mat.uniforms.hoofTrail={value:Array.from({length:16},()=>new THREE.Vector4())}
   mat.uniforms.pairs={value:[new THREE.Vector4(),new THREE.Vector4()]}
   const start=mat.fragmentShader.indexOf('void main()')
   if(start<0)throw Error('Unrecognised reflection shader')
-  mat.fragmentShader=mat.fragmentShader.slice(0,start)+contacts()+landing()+lightOnWater()+caustics()+surface()
+  mat.fragmentShader=mat.fragmentShader.slice(0,start)+contacts()+wakeRings()+landing()+lightOnWater()+caustics()+surface()
   water.rotation.x=-Math.PI/2
   water.name='Flooded lanes'
   water.position.set(3.2,.071,finishLine/2+2)
@@ -190,8 +222,9 @@ export function floodedTrack(soil,width=1280) {
   return water
 }
 
-export function disturb(water,teams,time) {
-  if(!water?.isMesh || teams?.length!==2 || !Number.isFinite(time))throw Error('Invalid water state')
+export function disturb(water,teams,time,marks) {
+  if(!water?.isMesh || teams?.length!==2 || !Number.isFinite(time) ||
+    teams.some(team=>marks?.[team.prefix]?.length!==10))throw Error('Invalid water state')
   const uniforms=water.material.uniforms
   uniforms.time.value=time
   const point=new THREE.Vector3()
@@ -210,6 +243,11 @@ export function disturb(water,teams,time) {
     team.root.userData.mudLoad.value=1-Math.exp(-team.distance/48)
     const center=team.runner.matrixWorld.elements
     uniforms.pairs.value[lane].set(team.x,team.z,center[12],center[14])
+    for(let i=0;i<8;i++){
+      const [x,y,phase]=marks[team.prefix][i]
+      const start=team.z-y+(phase-team.phase)*4.21
+      uniforms.hoofTrail.value[lane*8+i].set(team.x+x,start,team.z-y+.105*4.21,1/Math.max(1,team.speed))
+    }
     team.feet.forEach((foot,i)=>{
       point.set(0,i<8?.15:.069,0).applyMatrix4(foot.matrixWorld)
       const pressure=1-THREE.MathUtils.smoothstep(point.y,.046,.249)

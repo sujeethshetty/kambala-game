@@ -87,6 +87,28 @@ function raceDetail(show) {
   assert.ok(paddies.length && paddies.every(o=>o.geometry.index.count/3<=24),'Full detail on distant rice')
 }
 
+function groundAtEdge(camera,view,side=false){
+  camera.updateMatrixWorld()
+  for(const x of [-1,1]){
+    const edge=new Vector3(x,-1,-1).unproject(camera)
+    assert.ok(edge.y>.071,'Looking through water in '+view+' at '+camera.aspect+' ('+edge.y+')')
+    if(side)assert.ok(edge.x> -3.08,'Sliced foreground lamp in '+view+' at '+camera.aspect+' ('+edge.x+')')
+  }
+}
+
+function landscapeOrbit(show,game,aspect){
+  const grid=show.start(game,3,aspect).camera.clone()
+  const drive=show.game({...game,status:'racing',winner:null},0,aspect,'Auto').camera.clone()
+  const finish=show.game(game,0,aspect).camera.clone()
+  assert.ok(grid.quaternion.angleTo(drive.quaternion)<.002,'Camera jump at launch')
+  assert.ok(drive.quaternion.angleTo(finish.quaternion)<.002 && drive.position.distanceTo(finish.position)<.002,
+    'Camera jump entering the finish')
+  for(let i=0;i<=24;i++){
+    groundAtEdge(show.start(game,3*i/24,aspect).camera,'countdown',i===24)
+    groundAtEdge(show.game(game,finishHold*i/24,aspect).camera,'finish',i===0)
+  }
+}
+
 function controlsClear(show,aspect,view) {
   const game=startHeat('blue',2)
   drive(game,true)
@@ -129,6 +151,7 @@ async function testPhone() {
   raceDetail(show)
   for(const aspect of [1024/768,1180/820,568/244,844/390,16/9,768/1024,390/844]){
     for(const view of ['Auto','Chase','Trackside'])controlsClear(show,aspect,view)
+    if(aspect>=1)for(const view of ['Auto','Trackside'])groundAtEdge(show.game(startHeat(),0,aspect,view).camera,view,true)
   }
   framing(show.start(game,1,390/844),quality)
   const aim=show.start(game,3,390/844).camera.clone()
@@ -141,6 +164,7 @@ async function testPhone() {
     for(const angle of cameraNames)framing(show.game(game,0,390/844,angle),quality)
   }
   assert.equal(game.status,'won')
+  for(const aspect of [4/3,16/9,844/390])landscapeOrbit(show,game,aspect)
   for(let i=0;i<41;i++)framing(show.game(game,i*.08,390/844),quality)
   framing(show.game(game,finishHold+5,390/844),quality)
   mobileMeshes(show.game(game,finishHold+5,390/844).scene,true)

@@ -2,7 +2,10 @@ import * as THREE from 'three'
 import {floodedTrack,disturb} from './paddy.mjs'
 import {sprayMesh} from './spray.mjs'
 import {rice} from './rice.mjs'
+import {egrets} from './egret.mjs'
 import {lampLight} from './lamps.mjs'
+import {coconutPalms} from './coconut.mjs'
+import {dressPavilion} from './pavilion.mjs'
 import {finishLine} from './heat.mjs'
 
 function vapour() {
@@ -140,25 +143,52 @@ function impactWater(scene) {
   }
 }
 
+// The exported blue cloth shares a batch with the rail ties. The shafts
+// and finials likewise share timber and brass with the fence and oil lamps.
+function clearStandards(bank,station) {
+  if(!bank?.isObject3D)throw Error('Missing course endpoint')
+  const banner=bank.children.find(o=>o.material.name==='Banner')
+  if(banner)bank.remove(banner)
+  const z=station-bank.position.z
+  for(const mesh of bank.children){
+    const kind=mesh.material.name
+    if(!['Timber','Brass','Weave'].includes(kind))continue
+    const g=mesh.geometry,p=g.attributes.position,index=g.index.array,kept=[]
+    for(let j=0;j<index.length;j+=3){
+      const i=index[j],x=p.getX(i)
+      const pole=Math.abs(p.getZ(i)-z)<.12 && (Math.abs(x+4.95)<.12 || Math.abs(x-10.82)<.12)
+      if(kind==='Weave'?p.getY(i)>3:pole)continue
+      kept.push(i,index[j+1],index[j+2])
+    }
+    g.setIndex(kept)
+  }
+}
+
 export function raceField(scene,landscape,spray,soil,quality) {
   if(!scene?.isScene || !landscape.scene || !spray || !quality?.shadow)throw Error('Missing field elements')
   const evening=sky(scene,finishLine/2)
   scene.fog=new THREE.FogExp2(0x7588a0,.00695)
   const water=floodedTrack(soil,quality.water)
   const track=light(scene,false,quality.shadow)
+  clearStandards(landscape.scene.getObjectByName('Start_bank'),0)
+  clearStandards(landscape.scene.getObjectByName('Finish_bank'),finishLine)
   const lamps=lampLight(scene,landscape.scene,water,quality.compact)
   const landing=impactWater(scene)
   const splashes=[0,1].map(()=>sprayMesh(spray,water.material.uniforms.normalSampler.value))
   splashes.forEach(({mesh},i)=>{mesh.name='Spray '+i;scene.add(mesh)})
+  const palms=coconutPalms(landscape.scene,quality.compact)
   landscape.scene.traverse(obj=>{if(obj.isMesh)obj.receiveShadow=true})
   scene.add(landscape.scene,water)
   const breeze=rice(scene,quality.compact)
+  const flight=egrets(scene)
   return (t,teams,z=teams[0].z)=>{
     track(z)
     lamps(t,z)
     evening(t)
     breeze(t,z)
-    disturb(water,teams,t)
+    palms(z)
+    flight(Math.max(teams[0].z,teams[1].z))
+    disturb(water,teams,t,spray)
     landing(water.material.uniforms.impact.value)
     splashes.forEach(({draw,mesh},i)=>{
       mesh.position.set(teams[i].x,0,teams[i].z)
@@ -202,7 +232,8 @@ function courtyard(hall) {
 export function awardField(scene,hall,resolution) {
   if(!scene?.isScene||!hall.scene)throw Error('Missing pavilion')
   const evening=sky(scene)
-  const glow=lampLight(scene,hall.scene,null)
+  const glow=lampLight(scene,hall.scene,null,resolution<2048)
+  dressPavilion(scene,hall.scene,resolution<2048)
   light(scene,true,resolution)(0)
   hall.scene.traverse(o=>{if(o.isMesh)o.receiveShadow=true})
   scene.add(hall.scene,courtyard(hall))

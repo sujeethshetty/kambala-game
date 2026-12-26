@@ -1,6 +1,13 @@
 import * as THREE from 'three'
 import {finishLine} from './heat.mjs'
 
+// Both levels of foliage see the same gust as it moves across the plots.
+export function gust() {
+  return `float gust(vec2 p,float t){
+    return sin(.31*p.x+.52*p.y-1.91*t)+.42*sin(1.32*p.y-2.72*t);
+  }`
+}
+
 function panicle(p,c,index) {
   // The grain bows away from the stiff, upright centre of the plant.
   const base=p.length/3
@@ -60,9 +67,10 @@ function leaf(breeze,station,compact) {
   mat.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{breeze,station,reach:{value:compact?51:72}})
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
-      uniform float breeze,station,reach;`).replace('#include <begin_vertex>',`#include <begin_vertex>
+      uniform float breeze,station,reach;
+      ${gust()}`).replace('#include <begin_vertex>',`#include <begin_vertex>
       vec2 root=instanceMatrix[3].xz;
-      float wind=sin(.91*root.x+.52*root.y-1.91*breeze)+.42*sin(1.32*root.y-2.72*breeze);
+      float wind=gust(root,breeze);
       float sway=wind*position.y*position.y*.136;
       transformed.xz+=transpose(mat2(instanceMatrix[0].xz,instanceMatrix[2].xz))*vec2(sway,.36*sway);
       transformed.y*=1.-smoothstep(reach-21.,reach,abs(root.y-station));`)
@@ -88,9 +96,9 @@ function plot(seed,r,i) {
     const x=3.2+6.4*(Math.floor(r()*3)-1)+.63*(r()-.5)
     return [x,.188,z,.36]
   }
-  // Deliberately leave the two irrigation runs between planted rows.
-  if(row===5 || row===17 || row===18 || r()<.056)return null
+  if(row===17 || row===18 || r()<.056)return null
   const x=9.22+.376*row+.105*Math.sin(.34*z+side)+.084*(r()-.5)
+  if(Math.abs(x-11.2-.62*Math.sin(z*.249))<.57+.09*Math.cos(.65*z))return null
   return [3.2+side*x,-.069,z,1]
 }
 
@@ -104,8 +112,9 @@ function sow(shape,material,seed,r) {
     const hill=plot(seed,r,i)
     if(!hill)continue
     const [x,y,z,h]=hill
-    const age=.5+.224*Math.sin(.536*x+.147*z)+.183*Math.cos(.62*z-.241*x)+.19*(r()-.5)
-    const height=h*(.533+.52*r()+.445*age)
+    const parcel=Math.sin(.49*x+.137*z)+.68*Math.cos(.297*z-.32*x)
+    const age=.05+.77*THREE.MathUtils.smoothstep(parcel,-1.17,1.22)+.18*r()
+    const height=h*(.486+.50*r()+.52*age)
     const spread=h*(.627+.316*r())
     dummy.position.set(x,y,z)
     dummy.rotation.y=r()*Math.PI*2
@@ -113,7 +122,7 @@ function sow(shape,material,seed,r) {
     dummy.updateMatrix()
     plants.setMatrixAt(plants.count,dummy.matrix)
     const straw=age*age
-    tint.setRGB(.126+.678*straw+.077*r(),.347+.215*age+.112*r(),.125+.093*r())
+    tint.setRGB(.114+.774*straw+.069*r(),.389+.223*age+.112*r(),.119+.086*r())
     plants.setColorAt(plants.count++,tint)
   }
   plants.layers.set(1)

@@ -22,18 +22,18 @@ export function serveGame(req,res){
   if(!['GET','HEAD'].includes(req.method))return res.writeHead(405).end()
   const path=req.url.split('?')[0]
   const file=path==='/'?'/index.html':path
-  const types={'/index.html':'text/html; charset=utf-8','/game.js':'text/javascript',
+  const types={'/index.html':'text/html; charset=utf-8','/game.js':'text/javascript','/decode.js':'text/javascript',
     '/Kambala.svg':'image/svg+xml','/Kambala.mp4':'video/mp4','/banks.jpg':'image/jpeg','/yoke.jpg':'image/jpeg'}
-  const asset=/^\/assets\/[A-Za-z]+\.[a-z0-9]+\.bin$/.test(file)
+  const asset=/^\/generated\/[A-Za-z]+\.[a-z0-9]+\.(desktop|compact)\.[0-9a-f]{16}\.bin$/.test(file)
   const type=asset?'application/octet-stream':types[file]
   if(!type)return res.writeHead(404).end()
-  const url=new URL('../public'+file,import.meta.url)
+  const url=new URL('../dist'+file,import.meta.url)
   const stream=createReadStream(url)
   stream.once('error',error=>{
     if(!res.headersSent)res.writeHead(error.code==='ENOENT'?404:500).end()
   })
   stream.once('open',()=>{
-    res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'})
+    res.writeHead(200,{'Content-Type':type,'Cache-Control':asset?'public, max-age=31536000, immutable':'no-cache','X-Content-Type-Options':'nosniff'})
     if(req.method==='HEAD'){
       stream.destroy()
       return res.end()

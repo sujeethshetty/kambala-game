@@ -3,7 +3,9 @@ import {rivalAge,finishLine,championshipWin} from './heat.mjs'
 import {createAction,fallOffset} from './action.mjs'
 import {eyelids,expressions} from './expression.mjs'
 import {raceField,awardField} from './field.mjs'
-import {audience} from './stands.mjs'
+import {stageDetails} from './stage.mjs'
+import {lighterMesh} from '../../scripts/compact-mesh.mjs'
+import {audience,reactToRace} from './stands.mjs'
 import {pavilionPlants} from './groves.mjs'
 import {eveningLight} from './evening.mjs'
 import {finishSurfaces} from './surfaces.mjs'
@@ -86,6 +88,7 @@ function cheerBank(parent,model,seats,offset,compact) {
   attr.setUsage(THREE.DynamicDrawUsage)
   normal.setUsage(THREE.DynamicDrawUsage)
   const batch=new THREE.InstancedMesh(geometry,model.source.material,seats.length)
+  reactToRace(batch,model.source)
   batch.frustumCulled=false
   batch.castShadow=batch.receiveShadow=true
   // Layer one is visible to the player but excluded from the water's mirror camera.
@@ -336,8 +339,9 @@ function _prize(scene,assets,quality) {
     const play=playback(asset)
     const rig=asset.scene.getObjectByName(['Winner','Winner','CrimsonDance','EmeraldDance'][i])
     const eyes=eyelids(rig,[1.02,1.33,.74,2.17][i])
-    return time=>{play(time);eyes(time)}
+    return (frame,time)=>{play(frame);eyes(time)}
   })
+  const details=stageDetails(scene,cast[2],cast[3],quality.compact)
   let current=-1
   return (time,team='red')=>{
     const chosen=team==='red'?0:1
@@ -347,9 +351,10 @@ function _prize(scene,assets,quality) {
       current=chosen
     }
     const frame=Math.min(time,5.999)
-    players[chosen](frame)
-    players[2](frame)
-    players[3](frame)
+    players[chosen](frame,time)
+    players[2](frame,time)
+    players[3](frame,time)
+    details(frame,Math.max(0,time-6))
     petals(time)
   }
 }
@@ -362,6 +367,11 @@ function director(current) {
   return 'Head-on'
 }
 
+function trophyLens(time,portrait){
+  const progress=THREE.MathUtils.smoothstep(time-raceTime,0,5.6)
+  return portrait?23.85-2.45*progress:27.25-3.75*progress
+}
+
 function narrowShot(name,t) {
   const lift=THREE.MathUtils.smoothstep(t,.51,.99)
   const views={
@@ -372,7 +382,7 @@ function narrowShot(name,t) {
     'Head-on':[[.19+.232*Math.sin(.75*t),1.65,6.79],[0,.99,-.27],26.4],
     'Hooves':[[-2.434,.317,2.39],[-1.09,.516,.321],35],
     'Fall':[[-2.47,2.218,-4.38],[-.455,1.-.534*lift,-2.88],39.5],
-    'Trophy':[[.625*Math.cos((t-raceTime)*.76),1.52,9.51-.335*(t-raceTime)],[0,1.104,0],20.81]
+    'Trophy':[[.625*Math.cos((t-raceTime)*.76),1.52,9.51-.335*(t-raceTime)],[0,1.104,0],trophyLens(t,true)]
   }
   return views[name]
 }
@@ -383,6 +393,10 @@ function view(camera,name,z,time,aspect,prize) {
     frameView(camera,eye,aim,z,aspect,fov,.081)
     return
   }
+  if(camera.userData.compact || aspect<1.69){
+    if(name==='Race')return bankOrbit(camera,z,0,aspect,0)
+    if(name==='Trackside')return frameView(camera,[-5.5,3.72,-.91],[0,.67,-1],z,aspect,44.5,4.255,true)
+  }
   const cameras={
     'Chase':[[3.1+.85*Math.sin(.66*time),2.28,-11.49],[3.2,1.02,-.18],35],
     'Trackside':[[-10.51,5.03,-.229],[0,1.254,-.835],23.35,8.82],
@@ -391,23 +405,36 @@ function view(camera,name,z,time,aspect,prize) {
     'Race':[[-8.64,3.66,-2.14],[0,1.17,-.80],27.25,6.87],
     'Fall':[[-4.8,1.74,-2.95],[-.48,1.07-.47*THREE.MathUtils.smoothstep(time,.51,.99),-2.67],41.5,2.36],
     'Head-on':[[3.04+.34*Math.sin(.75*time),2.56,11.89],[3.2,1,.17],33.1],
-    'Trophy':[[.91*Math.cos((time-raceTime)*.76),1.49,10.96-.416*(time-raceTime)],[0,1.21,0],23.5]
+    'Trophy':[[.91*Math.cos((time-raceTime)*.76),1.49,10.96-.416*(time-raceTime)],[0,1.21,0],trophyLens(time,false)]
   }
   const [eye,aim,fov,clip=.04]=cameras[name]
   frameView(camera,eye,aim,z,aspect,fov,prize?.04:clip)
 }
 
-function frameView(camera,eye,aim,z,aspect,fov,clip) {
+function strideCamera(camera,name,z,time){
+  if(camera.userData.reduceMotion || !['Runner','Hooves'].includes(name))return
+  const phase=(z+2.08)/4.21
+  const gain=THREE.MathUtils.smoothstep(time,0,.42)
+  const lift=name==='Runner'?-.012*Math.cos(4*Math.PI*phase-.89):.006*Math.sin(8*Math.PI*(phase-.062))
+  camera.position.y+=lift*gain
+}
+
+function frameView(camera,eye,aim,z,aspect,fov,clip,bank=false) {
   // Leave room for both thumbs. A portrait tablet needs the same vertical
   // coverage as a phone, while a wide phone needs space below the hooves.
   const compact=camera.userData.compact
   const width=compact && aspect<1?Math.min(aspect,.566):aspect
-  const span=Math.tan(THREE.MathUtils.degToRad(fov)/2)*Math.max(1,(16/9)/width)
-  const space=compact?THREE.MathUtils.smoothstep(aspect,1.13,1.76):0
+  const span=Math.tan(THREE.MathUtils.degToRad(fov)/2)*Math.max(1,(bank?1.16:16/9)/width)
+  const space=compact && !bank?THREE.MathUtils.smoothstep(aspect,1.13,1.76):0
   camera.position.set(eye[0],eye[1],z+eye[2])
   camera.userData.focus=Math.hypot(eye[0]-aim[0],eye[1]-aim[1],eye[2]-aim[2])
   camera.lookAt(aim[0],aim[1]-.16*space*span*camera.userData.focus,z+aim[2])
   camera.near=clip
+  if(bank){
+    // Even on a square screen the lower corners must clear the water at y=.071.
+    const down=(eye[1]-aim[1])/camera.userData.focus
+    camera.near=Math.min(clip,(eye[1]-.12)/(down+span*Math.sqrt(1-down*down)))
+  }
   camera.aspect=aspect
   camera.fov=Math.min(104,THREE.MathUtils.radToDeg(2*Math.atan(span*(1+.137*space))))
   camera.updateProjectionMatrix()
@@ -425,6 +452,19 @@ function narrowOrbit(camera,z,u,aspect,lane) {
   frameView(camera,eye,aim,z,aspect,blend(lens,32.45),.081)
 }
 
+// Follow from inside the line of lamps. The lateral shot already allows
+// space under the hooves, so it can reverse directly into the countdown.
+function bankOrbit(camera,z,u,aspect,lane,grid=false) {
+  const blend=(a,b)=>a+(b-a)*u
+  const angle=blend(-1.585,grid?0:.51)
+  const radius=blend(5.7,grid?5.8:4.68)
+  const focus=blend(-1,grid?.55:.87)
+  const height=blend(3.35,grid?1.23:.95)+2.2*Math.sin(u*Math.PI)
+  const eye=[lane+radius*Math.sin(angle),height,focus+radius*Math.cos(angle)]
+  const aim=[lane,blend(.7,grid?1.1:1.04),focus]
+  frameView(camera,eye,aim,z,aspect,blend(43.8,grid?33:41),blend(4.095,.081),true)
+}
+
 function lineup(camera,z,t,aspect,idle) {
   if(t===null) {
     const breath=Math.sin(idle*.48)
@@ -434,6 +474,7 @@ function lineup(camera,z,t,aspect,idle) {
   const u=THREE.MathUtils.smoothstep(t,0,countdownTime)
   const theta=1.725*u,radius=5.8+2.943*u,aim=.55-1.35*u
   if(aspect<1)return narrowOrbit(camera,z,1-u,aspect,0)
+  if(camera.userData.compact || aspect<1.69)return bankOrbit(camera,z,1-u,aspect,0,true)
   const eye=[-radius*Math.sin(theta),1.23+2.43*u,aim+radius*Math.cos(theta)]
   frameView(camera,eye,[0,1.1+.07*u,aim],z,aspect,33-5.75*u,2+4.55*u)
 }
@@ -444,6 +485,7 @@ function photoFinish(camera,z,t,aspect,won) {
   const lane=won?0:6.4
   // Take off from the tracking view. A loss cuts to the far pair in the same direction.
   if(aspect<1)return narrowOrbit(camera,z,u,aspect,lane)
+  if(camera.userData.compact || aspect<1.69)return bankOrbit(camera,z,u,aspect,lane)
   const angle=lerp(won?Math.atan2(-8.64,-1.34):-1.31,.51)
   const radius=lerp(won?Math.hypot(8.64,1.34):5.95,4.68)
   const focus=lerp(won?-.8:.42,.87)
@@ -452,69 +494,67 @@ function photoFinish(camera,z,t,aspect,won) {
   frameView(camera,eye,aim,z,aspect,lerp(won?27.25:36.8,41),lerp(won?6.87:1.63,1.63))
 }
 
-// Compact only the runtime copy. Preserve the original joint weights and UVs
-// of each retained vertex, and keep every vertex used by a blink shape.
-function lighterMesh(mesh,optimizer,seen) {
-  if(!mesh.isMesh || seen.has(mesh.geometry))return
-  const fixed=!mesh.isSkinnedMesh
-  if(fixed && !['Clay','Timber','Brass.001','Leather','Banner'].includes(mesh.material.name))return
-  const g=mesh.geometry
-  if(g.morphAttributes.position || g.index.count<9000)return
-  seen.add(g)
-  const crowd=mesh.material.name==='Spectator'
-  const target=3*Math.floor(g.index.count/3*(crowd?.25:.30))
-  const error=fixed?.014:crowd?.01:.003
-  const flags=fixed?['LockBorder','ErrorAbsolute']:['LockBorder']
-  const [indices]=optimizer.simplify(g.index.array,g.attributes.position.array,3,target,error,flags)
-  if(indices.length===g.index.count)return
-  const [remap,count]=optimizer.compactMesh(indices)
-  if(!count || count>g.attributes.position.count)throw Error('Invalid mobile mesh '+mesh.name)
-  for(const [key,attr] of Object.entries(g.attributes)) {
-    const array=attr.array.slice(0,count*attr.itemSize)
-    const reduced=new THREE.BufferAttribute(array,attr.itemSize,attr.normalized)
-    for(let i=0;i<remap.length;i++)if(remap[i]<count)reduced.copyAt(remap[i],attr,i)
-    g.setAttribute(key,reduced)
+async function models(load,names,optimizer) {
+  const assets={},seen=new Set()
+  for(const name of names){
+    const asset=await load(name+'.glb')
+    if(optimizer)asset.scene.traverse(mesh=>lighterMesh(mesh,optimizer,seen))
+    assets[name]=asset
   }
-  g.setIndex(new THREE.BufferAttribute(indices,1))
-}
-
-/*! meshoptimizer, Copyright (C) 2016-2026 Arseny Kapoulkine. MIT License. */
-async function loadAssets(load,compact) {
-  const assets={}
-  const optimizer=compact && typeof WebAssembly==='object' ?
-    (await import('three/addons/libs/meshopt_simplifier.module.js')).MeshoptSimplifier:null
-  if(optimizer)await optimizer.ready
-  const seen=new Set()
-  for(const name of ['Landscape','Crowd','Red','Indigo','Pavilion','Champion','BlueChampion','CrimsonDance','EmeraldDance']) {
-    const {scene,animations}=await load(name+'.glb')
-    if(optimizer)scene.traverse(mesh=>lighterMesh(mesh,optimizer,seen))
-    assets[name]={scene,animations}
-  }
-  assets.spray=await load('Contacts.json')
-  assets.seats=await load('Seats.json')
   return assets
 }
 
-export async function createShow(load,quality={compact:false,shadow:2048,water:1280}) {
-  if(typeof load!=='function')throw TypeError('Missing model loader')
-  const assets=await loadAssets(load,quality.compact)
-  const {environment,soil}=await finishSurfaces(assets,load,quality.compact)
-  assets.soil=soil
+function ceremony(award,quality,surfaces,load,optimizer){
+  let dance,pending
+  async function prepare(){
+    const cast=await models(load,['Pavilion','Champion','BlueChampion','CrimsonDance','EmeraldDance'],optimizer)
+    surfaces.apply(cast)
+    const start=_prize(award,cast,quality)
+    pavilionPlants(award,surfaces.soil)
+    eveningLight(award)
+    dance=start
+  }
+  return {
+    prepareStage(){
+      if(!pending)pending=prepare().catch(error=>{pending=null;throw error})
+      return pending
+    },
+    ready:()=>Boolean(dance),
+    play:(time,team)=>dance(time,team)
+  }
+}
+
+export async function createShow(load,quality={compact:false,shadow:2048,water:1280},streaming=false) {
+  if(typeof load!=='function'||typeof streaming!=='boolean')throw TypeError('Missing model loader')
+  // Web builds already contain the simplified models. Raw studio previews still need this step.
+  const optimizer=!streaming && quality.compact && typeof WebAssembly==='object' ?
+    (await import('three/addons/libs/meshopt_simplifier.module.js')).MeshoptSimplifier:null
+  if(optimizer)await optimizer.ready
+  const assets=await models(load,['Landscape','Crowd','Red','Indigo'],optimizer)
+  assets.spray=await load('Contacts.json')
+  assets.seats=await load('Seats.json')
+  const surfaces=await finishSurfaces(assets,load,quality.compact)
+  assets.soil=surfaces.soil
   const race=new THREE.Scene(),award=new THREE.Scene()
-  race.environment=award.environment=environment
+  race.environment=award.environment=surfaces.environment
   race.environmentIntensity=.218
   award.environmentIntensity=.312
   race.environmentRotation.y=-1.18
   award.environmentRotation.y=-1.18
   const run=_track(race,assets,quality)
-  const dance=_prize(award,assets,quality)
-  if(quality.compact)pavilionPlants(award,soil)
   eveningLight(race,true,quality.compact)
-  eveningLight(award)
+  const prize=ceremony(award,quality,surfaces,load,optimizer)
+  if(!streaming)await prize.prepareStage()
   const camera=new THREE.PerspectiveCamera(34,16/9,.025,668)
   camera.userData.compact=quality.compact
   camera.layers.enable(1)
+  return views(camera,race,award,run,prize)
+}
+
+function views(camera,race,award,run,stage){
   return {
+    prepareStage:stage.prepareStage,
+    stageReady:stage.ready,
     start(state,t,aspect,idle=0) {
       if(!state?.red || !Number.isFinite(aspect+idle) || aspect<=0 || idle<0 ||
         (t!==null && (!Number.isFinite(t)||t<0||t>countdownTime)))throw RangeError('Start view range')
@@ -526,7 +566,7 @@ export async function createShow(load,quality={compact:false,shadow:2048,water:1
     game(state,after,aspect,requested='Auto'){
       if(!state?.red || !Number.isFinite(after+aspect+state.time) || after<0 || aspect<=0 ||
         !cameraNames.includes(requested))throw RangeError('Game view range')
-      const prize=championshipWin(state) && after>=finishHold
+      const prize=championshipWin(state) && after>=finishHold && stage.ready()
       const fall=!prize && (state.status==='disqualified'||state.opponentOut||state.bothOut)
       const finish=state.status==='won'||state.status==='lost'||state.status==='tie'
       if(finish && !prize && !fall){
@@ -541,19 +581,22 @@ export async function createShow(load,quality={compact:false,shadow:2048,water:1
       const angle=prize?'Trophy':fall?'Fall':raceView
       const z=prize?0:run.game(state,elapsed)
       const t=prize?raceTime+Math.min(6,after-finishHold):state.time+elapsed
-      if(prize)dance(t-raceTime,state.team)
+      if(prize)stage.play(after-finishHold,state.team)
       view(camera,angle,z,fall?elapsed:t,aspect,prize)
       if(fall && state.opponentOut)camera.position.x+=6.4
+      if(!prize && state.status==='racing')strideCamera(camera,angle,z,t)
       if(!prize)run.cheer(state.time+elapsed,z,camera)
       return {scene:prize?award:race,camera,angle}
     },
     update(t,aspect,requested='Auto'){
       if(!Number.isFinite(t+aspect)||t<0||t>length||aspect<=0||!cameraNames.includes(requested))throw RangeError('Preview range')
+      if(!stage.ready())t=Math.min(t,raceTime-.001)
       const prize=t>=raceTime
       const angle=prize?'Trophy':requested==='Auto'?director(t/raceTime):requested
       const z=prize?0:run.preview(t)
-      if(prize)dance(t-raceTime)
+      if(prize)stage.play(t-raceTime,'red')
       view(camera,angle,z,t,aspect,prize)
+      if(!prize)strideCamera(camera,angle,z,t)
       if(!prize)run.cheer(t,z,camera)
       return {scene:prize?award:race,camera,angle}
     }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
+import {readFileSync,readdirSync} from 'node:fs'
 import {Writable} from 'node:stream'
 import {once} from 'node:events'
 import {localAddress,serveGame} from '../server/local.mjs'
@@ -57,12 +57,13 @@ async function request(url,method='GET') {
 }
 
 test('local server serves only the shipped public game, including invitation links',async()=>{
-  for(const [url,path] of [['/?join=ABC234','index.html'],['/game.js','game.js'],['/assets/Seats.json.bin','assets/Seats.json.bin']]){
+  const packed='generated/'+readdirSync('dist/generated').find(f=>f.startsWith('Seats.json.'))
+  for(const [url,path] of [['/?join=ABC234','index.html'],['/game.js','game.js'],['/decode.js','decode.js'],['/'+packed,packed]]){
     const result=await request(url)
     assert.equal(result.status,200)
-    assert.deepEqual(result.body,readFileSync('public/'+path))
+    assert.deepEqual(result.body,readFileSync('dist/'+path))
   }
-  for(const url of ['/../package.json','/api/race.js','/server/room.mjs','/assets/../../package.json','/.env']){
+  for(const url of ['/../package.json','/api/race.js','/server/room.mjs','/assets/../../package.json','/generated/../../package.json','/assets/Red.glb.bin','/.env']){
     assert.equal((await request(url)).status,404)
   }
   assert.equal((await request('/','POST')).status,405)

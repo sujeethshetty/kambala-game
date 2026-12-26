@@ -1,5 +1,66 @@
 import * as THREE from 'three'
 
+// The six cheer loops are baked into shared meshes. Keep the original shoulder,
+// spine and head influences so the same loop can react at each seat in turn.
+export function reactToRace(batch,actor) {
+  const clock=batch?.material?.userData?.passingTeam
+  if(!batch?.isInstancedMesh || !actor?.isSkinnedMesh || !clock)throw Error('Missing spectator rig')
+  const {skinIndex,skinWeight}=actor.geometry.attributes
+  const masks=actor.skeleton.bones.map(({name})=>[
+    Number(/^(Upper|Fore|Palm)/.test(name)),Number(!name.startsWith('Base')),Number(name.startsWith('Head'))
+  ])
+  const weights=new THREE.Uint8BufferAttribute(new Uint8Array(skinIndex.count*3),3,true)
+  for(let i=0;i<skinIndex.count;i++){
+    let arm=0,body=0,head=0
+    for(let j=0;j<4;j++){
+      const [a,b,h]=masks[skinIndex.getComponent(i,j)]
+      const w=skinWeight.getComponent(i,j)
+      arm+=a*w
+      body+=b*w
+      head+=h*w
+    }
+    weights.setXYZ(i,arm,body,head)
+  }
+  batch.geometry.setAttribute('cheer',weights)
+  const shadow=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking})
+  shadow.onBeforeCompile=shader=>supporters(shader,clock)
+  batch.customDepthMaterial=shadow
+}
+
+export function supporters(shader,clock) {
+  if(!shader?.uniforms || !clock?.value)throw Error('Missing spectator uniforms')
+  shader.uniforms.passingTeam=clock
+  shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
+    uniform vec2 passingTeam;
+    attribute vec3 cheer;
+    mat2 incline(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}`)
+    .replace('#include <batching_vertex>',`#include <batching_vertex>
+    #ifdef USE_INSTANCING
+      vec2 stand=instanceMatrix[3].xz;
+      float lag=fract(dot(stand,vec2(.618,.851)));
+      float gap=passingTeam.y-stand.y-3.4*lag;
+      float look=sign(stand.x-3.2)*atan(gap,6.)*(.248+.15*lag);
+      look+=.064*sin(1.754*passingTeam.x+lag*23.);
+      mat2 watchAngle=incline(-look*(.32*cheer.y+.68*cheer.z));
+      float lean=smoothstep(-19.,-5.,gap)*(1.-smoothstep(-5.,2.,gap));
+      float lift=smoothstep(-5.,1.5,gap)*(1.-smoothstep(3.,14.,gap));
+      mat2 bend=incline(cheer.y*(.129*lean-.048*lift));
+      mat2 raiseArm=incline(-cheer.x*lift*(.237+.276*lag));
+    #endif`)
+    .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
+    #ifdef USE_INSTANCING
+      objectNormal.yz=bend*raiseArm*objectNormal.yz;
+      objectNormal.xz=watchAngle*objectNormal.xz;
+    #endif`)
+    .replace('#include <begin_vertex>',`#include <begin_vertex>
+    #ifdef USE_INSTANCING
+      vec2 shoulder=vec2(1.36,.042),waist=vec2(.934,0.);
+      transformed.yz=shoulder+raiseArm*(transformed.yz-shoulder);
+      transformed.yz=waist+bend*(transformed.yz-waist);
+      transformed.xz=watchAngle*transformed.xz;
+    #endif`)
+}
+
 function earth(data,side,z,len) {
   const {position,index,color,uv}=data
   const profile=[[8.096,.173],[8.344,.259],[8.772,.494],[9.182,.486],[9.38,.349],[9.813,-.094]]

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {Vector3, Box3, Raycaster, ACESFilmicToneMapping, PCFShadowMap, ShaderLib} from 'three'
+import {Vector3, Box3, Matrix4, Raycaster, ACESFilmicToneMapping, PCFShadowMap, ShaderLib} from 'three'
 import {photography} from './photography.mjs'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {advanceHeat,cane,drive,startHeat,finishLine,newRace,raceInput,advanceRace} from './heat.mjs'
@@ -58,19 +58,28 @@ function clearNearBank(camera) {
   assert.ok(rail.project(camera).z< -1,'Near-side audience blocks the camera')
 }
 
+// Sample the actual casting and wick tips. The old bank positions still exist
+// in the GLB buffers even though their triangles are no longer drawn.
+function lampProfile(scene,station){
+  const samples=[],matrix=new Matrix4(),origin=new Vector3()
+  for(const name of ['Turned brass lamps','Oil flames']){
+    const mesh=scene.getObjectByName(name)
+    const pos=mesh.geometry.attributes.position
+    for(let i=0;i<mesh.count;i++){
+      mesh.getMatrixAt(i,matrix)
+      origin.setFromMatrixPosition(matrix)
+      if(origin.x>0 || Math.abs(origin.z-station)>.32)continue
+      for(let j=0;j<pos.count;j++)samples.push(new Vector3().fromBufferAttribute(pos,j).applyMatrix4(matrix))
+    }
+  }
+  return samples
+}
+
 function testForeground() {
   const state=startHeat('blue')
-  const {scene}=live(state)
-  const lamps=[]
-  const bank=scene.getObjectByName('Middle_bank')
-  bank.traverse(mesh=>{
-    if(!['Brass','Wicks'].includes(mesh.material?.name))return
-    const p=mesh.geometry.attributes.position
-    for(let i=0;i<p.count;i++){
-      const v=new Vector3().fromBufferAttribute(p,i).applyMatrix4(mesh.matrixWorld)
-      if(v.x<0 && v.z>60 && v.z<62)lamps.push(v)
-    }
-  })
+  drive(state,true)
+  advanceHeat(state,7.45)
+  const lamps=lampProfile(live(state).scene,61)
   assert.ok(lamps.length>500,'Missing near-bank lamp')
   for(const view of ['Auto','Trackside','Runner']){
     const camera=live(state,0,view).camera
@@ -241,15 +250,7 @@ function testStartLamp(team,aspect) {
   const state=startHeat(team)
   const {scene}=show.start(state,0,aspect)
   scene.updateMatrixWorld(true)
-  const lamp=[]
-  scene.getObjectByName('Start_bank').traverse(obj=>{
-    if(!['Brass','Wicks'].includes(obj.material?.name))return
-    const pos=obj.geometry.attributes.position
-    for(let i=0;i<pos.count;i++){
-      const p=new Vector3().fromBufferAttribute(pos,i).applyMatrix4(obj.matrixWorld)
-      if(p.x< -3.04 && p.x> -4.64 && p.z< -2.37 && p.z> -3.56)lamp.push(p)
-    }
-  })
+  const lamp=lampProfile(scene,-3.15)
   assert.ok(lamp.length>1200,'Keep the brass lamp and both tiers of wicks')
   const p=new Vector3()
   for(let frame=64;frame<=180;frame++){

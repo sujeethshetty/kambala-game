@@ -1,4 +1,5 @@
 import {hitDelay,championshipWin} from './heat.mjs'
+import {fieldSound} from './ambience.mjs'
 import {demoStroke,finishHold,previewDistance,raceTime} from './show.mjs'
 
 // Short transients on top of the festival score. Keep their timing on the action clock.
@@ -140,7 +141,7 @@ function connectAudio(Device,bytes,onScore,abort,fail) {
     for(const name of ['count','go','finish'])effects[name]=signal(ctx,name)
     for(let i=0;i<4;i++)effects['hoof'+i]=hoof(ctx,i)
     ctx.decodeAudioData(bytes).then(onScore).catch(abort)
-    return {ctx,output,scoreOutput,effects}
+    return {ctx,output,scoreOutput,effects,field:fieldSound(output)}
   } catch(error) {
     scoreOutput?.disconnect()
     output?.disconnect()
@@ -161,8 +162,12 @@ function raceSounds(s,previous,priorMode,audio,sources,distance) {
   if(go)play(output,effects.go,sources)
   const emit=name=>play(output,effects[name],sources,0,0,s.rate)
   cue(s,go?0:previous,emit)
-  if(s.game.status!=='racing'||(s.mode==='demo' && s.time>=raceTime))return distance
+  if(s.game.status!=='racing'||(s.mode==='demo' && s.time>=raceTime)){
+    audio.field?.stop()
+    return distance
+  }
   const metres=s.mode==='demo'?previewDistance(s.time):s.game[s.game.team].x
+  audio.field?.update(s,metres)
   footfalls(distance,metres,emit)
   return metres
 }
@@ -172,6 +177,7 @@ export function soundTrack(bytes,fail,Device=typeof AudioContext==='undefined'?n
   let audio,score,section='',distance=0
   const sources=new Set()
   function stop() {
+    audio?.field?.stop()
     for(const node of sources)node.stop()
     sources.clear()
     section=''
@@ -198,12 +204,10 @@ export function soundTrack(bytes,fail,Device=typeof AudioContext==='undefined'?n
     }
   }
   function update(s,previous,priorMode=s.mode) {
-    if(!audio || !s.sound || !s.playing) {
-      if(sources.size)stop()
-      return
-    }
+    if(!audio || !s.sound || !s.playing)return stop()
     const {output,effects}=audio
     if(s.mode==='countdown') {
+      audio.field?.stop()
       const first=section!=='countdown' && s.time===0
       if(first || Math.floor(s.time)>Math.floor(previous))play(output,effects.count,sources)
       section='countdown'

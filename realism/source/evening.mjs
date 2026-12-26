@@ -1,4 +1,5 @@
-import {Data3DTexture,LinearFilter,RedFormat,RepeatWrapping,ShaderChunk} from 'three'
+import {BufferAttribute,Data3DTexture,LinearFilter,MeshDepthMaterial,RGBADepthPacking,RedFormat,RepeatWrapping,ShaderChunk} from 'three'
+import {gust} from './rice.mjs'
 
 // The wick ring is an area source. A finite radius keeps the bowl from
 // reflecting a point of nearly infinite brightness through its own centre.
@@ -87,6 +88,74 @@ function warmBank(shader,atlas) {
       #include <opaque_fragment>`)
 }
 
+function trampledBank(shader) {
+  shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+    vec3 bundPos=cameraPosition+hazeRay;
+    float acrossBank=abs(bundPos.x-3.2);
+    float bankFade=1.-smoothstep(9.,24.,length(hazeRay));
+    if(bankFade>0. && acrossBank<8.4 && bundPos.y>.047){
+      float z=bundPos.z+step(3.2,bundPos.x)*2.78;
+      float silt=texture2D(map,bundPos.xz*.63).r;
+      float stepNo=floor(z*1.78);
+      float shift=sin(4.17*stepNo);
+      float path=acrossBank-6.78-.126*sin(.91*z)-.098*(mod(stepNo,2.)*2.-1.);
+      vec2 foot=vec2(path+.036*shift,(fract(z*1.78)-.5)*.56+.053*shift);
+      foot.x+=foot.y*.174*shift;
+      float heel=length((foot+vec2(.006,.071))/vec2(.043,.061));
+      float pad=length((foot-vec2(.003,.045))/vec2(.065,.094));
+      float footprint=(1.-smoothstep(.64,1.17,min(heel,pad)+.41*(silt-.57)))*smoothstep(-.95,-.16,shift);
+      float cut=min(acrossBank,abs(acrossBank-6.12));
+      float strand=sin(48.*z+7.6*sin(3.1*z)+24.*cut*sin(9.61*z)+.61*sin(11.*z+30.*cut)+1.3*silt);
+      float rootlet=smoothstep(.916,.996,strand)*smoothstep(.089,.19,bundPos.y);
+      rootlet*=(1.-smoothstep(.218,.26,bundPos.y))*(1.-smoothstep(.23,.39,cut));
+      rootlet*=smoothstep(.39,.69,silt+.218*sin(z*6.16));
+      float wetMud=1.-smoothstep(.073,.20,bundPos.y+.051*(silt-.56));
+      float mark=bankFade*max(footprint,wetMud);
+      diffuseColor.rgb*=1.-mark*.667;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.267,.145,.049),rootlet*bankFade*.74);
+      roughnessFactor=mix(roughnessFactor,.235,mark*.78);
+    }`)
+}
+
+// Crown meshes carry their flexibility. Pin the trunks and fruit to the bank.
+function flexibility(geometry) {
+  if(geometry.hasAttribute('flex'))return
+  const bend=new Uint8Array(geometry.attributes.position.count)
+  geometry.setAttribute('flex',new BufferAttribute(bend,1,true))
+}
+
+function fronds(shader,clock) {
+  shader.uniforms.breeze=clock
+  shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
+    attribute float flex;
+    uniform float breeze;
+    ${gust()}`).replace('#include <begin_vertex>',`#include <begin_vertex>
+    mat4 placement=modelMatrix;
+    #ifdef USE_INSTANCING
+      placement*=instanceMatrix;
+    #endif
+    vec3 frond=(placement*vec4(position,1.)).xyz;
+    float push=gust(frond.xz,breeze);
+    float rustle=sin(5.4*breeze+frond.x*3.3+frond.z*2.9);
+    vec3 bend=vec3(.155*push,.062*sin(2.8*breeze+frond.y+.82*frond.x)+.027*rustle,.056*push);
+    transformed+=flex*transpose(mat3(placement))*bend;`)
+}
+
+function bark(shader) {
+  shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+    #if defined(USE_MAP) && defined(USE_COLOR)
+      vec2 fibreUV=vMapUv*vec2(2.7,.247);
+      float barkFibre=texture2D(map,fibreUV).r;
+      float patchy=texture2D(map,vMapUv*vec2(.592,.67)).r;
+      float worn=smoothstep(.38,.74,.66*barkFibre+.34*patchy);
+      float scar=1.-smoothstep(.36,.475,patchy+.06*barkFibre);
+      float barkMask=1.-smoothstep(.95,1.18,vColor.g/max(vColor.r,.01));
+      vec3 fibre=mix(vec3(.57,.53,.47),vec3(1.39,1.47,1.42),worn)*(1.-.51*scar);
+      diffuseColor.rgb*=mix(vec3(1.),fibre,barkMask);
+      roughnessFactor=mix(roughnessFactor,.73+.17*worn,barkMask);
+    #endif`)
+}
+
 function paddyColour(shader) {
   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     vec3 plot=hazeRay+cameraPosition;
@@ -100,6 +169,12 @@ function paddyColour(shader) {
     vec3 straw=mix(vec3(.12,.185,.026),vec3(.32,.272,.059),smoothstep(.36,.74,cropAge));
     diffuseColor.rgb=mix(diffuseColor.rgb,straw,.257)*(.5+.79*tips);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.031,.047,.044),.47*riceFurrow);
+    vec2 parcel=floor(winding*vec2(.041,.057));
+    float harvest=fract(dot(parcel,vec2(.618,.373)));
+    diffuseColor.rgb*=mix(vec3(.72,1.,.89),vec3(1.48,1.14,.73),harvest);
+    float channel=1.-smoothstep(.008,.031,abs(line.y-.041-.016*cropAge));
+    float waterFill=max(channel,smoothstep(.86,.98,harvest))*(1.-bund);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.08,.119,.161),.46*waterFill);
     diffuseColor.rgb*=.57+.43*smoothstep(.016,.31,plot.y+tips*.17);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.092,.065,.038),.59*bund);`)
 }
@@ -108,10 +183,12 @@ function ditches(shader) {
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
     vec3 soil=hazeRay+cameraPosition;
     vec2 point=soil.xz;
-    float wind=sin(16.*point.x+33.*point.y)+sin(6.*point.x-17.*point.y);
+    float undulate=sin(3.21*point.x-2.17*point.y-.69*mistTime);
+    float wind=sin(16.*point.x+33.*point.y-3.7*mistTime+2.3*undulate)
+      +sin(6.*point.x-17.*point.y+1.9*mistTime+.97*undulate);
     float gloss=pow(saturate(dot(normalize(hazeRay)*vec3(1.,-1.,1.),normalize(sunAxis+vec3(0.,.084*wind,0.)))),82.);
     float sky=.145+.57*pow(1.-abs(normalize(hazeRay).y),3.);
-    vec3 reflectedSky=mix(vec3(.051,.075,.12),vec3(.23,.136,.102),smoothstep(.25,.928,normalize(hazeRay).z));
+    vec3 reflectedSky=mix(vec3(.086,.123,.189),vec3(.325,.188,.128),smoothstep(.25,.928,normalize(hazeRay).z));
     vec3 pool=mix(vec3(.048,.034,.022),reflectedSky,sky)*(1.+.149*wind);
     pool+=vec3(.686,.28,.078)*gloss;
     outgoingLight=mix(outgoingLight,pool,1.-smoothstep(-.045,.001,soil.y));
@@ -127,6 +204,9 @@ function finish(material,field,bank) {
     shader.fragmentShader=shader.fragmentShader.replace('#include <lights_pars_begin>',light)
     if(field)air(shader,field)
     if(bank)warmBank(shader,field.bankLamps)
+    if(bank && material.name==='Clay')trampledBank(shader)
+    if(field && (material.name==='Palm'||material.name==='Coconut leaves'))fronds(shader,field.time)
+    if(field && material.name==='Palm')bark(shader)
     if(field && material.name==='FarRice')paddyColour(shader)
     if(field && material.name==='Leather')ditches(shader)
   }
@@ -138,9 +218,15 @@ export function eveningLight(scene,field=false,compact=false) {
   const water=scene.getObjectByName('Flooded lanes')?.material.uniforms
   if(field && !water?.time)throw Error('Field mist needs the track clock')
   const data=field?{...water,compact,mist:{value:mistVolume()}}:null
+  const depth=field?new MeshDepthMaterial({depthPacking:RGBADepthPacking}):null
+  if(depth)depth.onBeforeCompile=shader=>fronds(shader,water.time)
   const seen=new Set()
   scene.traverse(node=>{
     const m=node.material
+    if(depth && (m?.name==='Palm'||m?.name==='Coconut leaves')){
+      flexibility(node.geometry)
+      node.customDepthMaterial=depth
+    }
     if(!m?.fog || seen.has(m))return
     seen.add(m)
     const bank=field && node.name.includes('bank') && ['Brass','Timber','Clay','Weave'].includes(m.name)

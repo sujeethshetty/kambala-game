@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import {EXRLoader} from 'three/addons/loaders/EXRLoader.js'
+import {supporters} from './stands.mjs'
 
 function tile(data,n,format) {
   const texture=new THREE.DataTexture(data,n,n,format)
@@ -83,10 +84,29 @@ function sunset(raw) {
   return env
 }
 
-// Rest-space coordinates keep the clay marks attached as knees flex above the water.
+// Each patch catches a drop at a different point in the run. Keep its position
+// in rest space so it travels with the limb, including on a replay.
+function spatters() {
+  return `
+    vec2 patchUV=p*vec2(32.,27.)+.48*vec2(band,soil);
+    vec3 seed=fract(floor(patchUV).xyx*vec3(.1031,.11369,.13787));
+    seed+=dot(seed,seed.yzx+19.19);
+    seed=fract((seed.xxy+seed.yzz)*seed.zyx);
+    float edge=length(fract(patchUV)-(.29+.42*seed.xy));
+    float width=max(.018,length(fwidth(patchUV))*.31);
+    float radius=.078+.144*seed.y;
+    float drop=1.-smoothstep(radius-width,radius+width,edge);
+    float arrival=.71*seed.z+.22*smoothstep(.28,1.48,heights.x);
+    float build=mudLoad*(.67+.33*smoothstep(4.,31.,runTime));
+    float splatter=drop*smoothstep(arrival,arrival+.043,build);
+    splatter*=1.-smoothstep(.56+.68*seed.x,1.46,heights.x);
+    deposit=max(deposit,.76*splatter*(1.-smoothstep(.12,.34,width)));`
+}
+
 function silt(shader,soil,mudLoad) {
   shader.uniforms.earth={value:soil}
   shader.uniforms.mudLoad=mudLoad
+  shader.uniforms.runTime=mudLoad.runTime||{value:0}
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 heights; varying vec3 restPoint;')
     .replace('#include <project_vertex>',`#include <project_vertex>
     restPoint=position;
@@ -95,6 +115,7 @@ function silt(shader,soil,mudLoad) {
     varying vec2 heights;
     varying vec3 restPoint;
     uniform sampler2D earth;
+    uniform float runTime;
     uniform float mudLoad;`)
     .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
     vec2 p=vec2(restPoint.x+.729*restPoint.z,restPoint.y+.163*restPoint.z);
@@ -109,6 +130,7 @@ function silt(shader,soil,mudLoad) {
     float lobes=smoothstep(.541,.726,.59*islands+.33*fringe+.08*broken);
     float lift=1.-smoothstep(.261,1.183,heights.x);
     float deposit=min(.94,.102*wet+mudLoad*(.93*coverage+lift*(.745*lobes+.23*islands)));
+    ${mudLoad.runTime?spatters():''}
     vec3 clay=mix(vec3(.035,.016,.008),vec3(.119,.064,.033),smoothstep(.35,.783,fine));
     diffuseColor.rgb=mix(diffuseColor.rgb,clay,deposit);
     float glaze=smoothstep(.609,.787,band)*mudLoad;
@@ -188,13 +210,16 @@ function complexion(shader,surfaces,mudLoad) {
       float dust=texture2D(earth,uv*4.53+.351).r;
       vec2 runnels=p*vec2(6.76,.473);
       runnels.x+=.053*(soil-.48)+.042*sin(17.*heights.x);
+      runnels.y+=runTime*.016;
       float flow=texture2D(earth,runnels).r;
       float trail=smoothstep(.667,.867,flow)*smoothstep(.27,.65,fine);
+      float film=smoothstep(.854,1.14,heights.x)*smoothstep(0.,6.,runTime);
+      float trickle=film*smoothstep(.67,.83,flow)*(1.-deposit);
       float beads=1.-smoothstep(.555,.792,moisture);
       float mottling=.59*tone+.41*dust-.52;
       diffuseColor.rgb*=vec3(1.021,.931,.864)+vec3(.87,.741,.622)*mottling;
-      diffuseColor.rgb*=1.-.186*trail;
-      roughnessFactor=clamp(roughnessFactor-.134*oil-.047*beads-.168*trail,.18,.86);
+      diffuseColor.rgb*=1.-.186*trail-.072*trickle;
+      roughnessFactor=clamp(roughnessFactor-.134*oil-.047*beads-.168*trail-.112*trickle,.18,.86);
       #include <metalnessmap_fragment>`)
 }
 
@@ -221,9 +246,8 @@ function spectator(normalMap) {
     normalMap,normalScale:new THREE.Vector2(.19,.19)})
   m.userData.passingTeam={value:new THREE.Vector2()}
   m.onBeforeCompile=shader=>{
-    shader.uniforms.passingTeam=m.userData.passingTeam
-    shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
-      uniform vec2 passingTeam;`).replace('#include <color_vertex>',`
+    supporters(shader,m.userData.passingTeam)
+    shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',`
       #include <color_vertex>
       #ifdef USE_INSTANCING_COLOR
         vColor.rgb=color.rgb;
@@ -233,15 +257,6 @@ function spectator(normalMap) {
           vec3 dye=mix(instanceColor.rgb,instanceColor.brg,trim);
           vColor.rgb=mix(color.rgb,clothLight*dye,.58);
         }
-      #endif`).replace('#include <begin_vertex>',`#include <begin_vertex>
-      #ifdef USE_INSTANCING
-        vec2 stand=instanceMatrix[3].xz;
-        float lag=fract(dot(stand,vec2(.618,.851)));
-        float watchAngle=sign(stand.x-3.2)*atan(passingTeam.y-stand.y-2.7*lag,6.)*(.24+.13*lag);
-        watchAngle+=.064*sin(1.754*passingTeam.x+lag*23.);
-        watchAngle*=.33*smoothstep(.87,1.41,position.y)+.67*smoothstep(1.4,1.621,position.y);
-        transformed.xz=mat2(cos(watchAngle),-sin(watchAngle),sin(watchAngle),cos(watchAngle))*transformed.xz;
-        transformed.z+=.043*sin(.751*passingTeam.x+10.*lag)*smoothstep(1.,1.6,position.y);
       #endif`)
   }
   return m
@@ -384,10 +399,16 @@ export async function finishSurfaces(assets,load,compact=false) {
     surfaces[name]=set
   }
   const environment=sunset(await load('Venice.exr'))
+  const apply=subjects=>dressSubjects(subjects,surfaces)
+  apply(assets)
+  return {environment,soil:surfaces.Earth.map,apply}
+}
+
+function dressSubjects(assets,surfaces) {
   const cache=new Map()
   for(const [name,asset] of Object.entries(assets)){
     if(!asset.scene)continue
-    if(name==='Red'||name==='Indigo')asset.scene.userData.mudLoad={value:0}
+    if(name==='Red'||name==='Indigo')asset.scene.userData.mudLoad={value:0,runTime:{value:0}}
     asset.scene.traverse(o=>{
       if(!o.isMesh)return
       const original=o.material
@@ -397,5 +418,4 @@ export async function finishSurfaces(assets,load,compact=false) {
       if(name==='Landscape' || name==='Pavilion')o.castShadow=['Timber','Palm','Weave','Silk','Brass'].includes(o.material.name)
     })
   }
-  return {environment,soil:surfaces.Earth.map}
 }

@@ -1,8 +1,8 @@
 import * as THREE from 'three'
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+import {gameAssets} from './loading.mjs'
 import {cameraNames,createShow,raceTime,finishHold,countdownTime,length} from './show.mjs'
 import {session,step,press,finished,showResult,resultReady,roundLabel,outcome} from './controls.mjs'
-import {hitDelay,finishLine} from './heat.mjs'
+import {hitDelay,finishLine,championshipWin} from './heat.mjs'
 import {soundTrack} from './audio.mjs'
 import {photography} from './photography.mjs'
 import {lobby} from './lobby.mjs'
@@ -13,21 +13,6 @@ function element(id) {
   const node=document.querySelector(id)
   if(!node)throw Error('Missing '+id)
   return node
-}
-
-async function unpack(name) {
-  const script=document.getElementById('asset-'+name)
-  if(!script)throw Error('No embedded asset '+name)
-  const bytes=atob(script.textContent.trim())
-  script.remove()
-  const compressed=new Uint8Array(bytes.length)
-  for(let i=0;i<bytes.length;i++)compressed[i]=bytes.charCodeAt(i)
-  const stream=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))
-  const raw=await new Response(stream).arrayBuffer()
-  element('#loading progress').value++
-  if(/\.(bin|wav|exr|pbr|tex)$/.test(name))return raw
-  if(name.endsWith('json'))return JSON.parse(new TextDecoder().decode(raw))
-  return new GLTFLoader().parseAsync(raw,'')
 }
 
 function label(id,text) {
@@ -131,7 +116,7 @@ function hud(s,angle) {
   element('#seek').value=s.time
   element('output').value='0:'+String(Math.floor(s.time)).padStart(2,'0')+' / 0:'+Math.floor(length)
   label('chapter',s.time<raceTime?'Celebration':'Race')
-  label('label',s.time<raceTime?angle:'Victory')
+  label('label',s.time<raceTime?angle:s.stageError?'Celebration unavailable':angle==='Trophy'?'Victory':'Preparing celebration…')
 }
 
 function selectKey(e,send) {
@@ -224,14 +209,16 @@ function controls(el,s,send) {
   document.onfullscreenchange=()=>label('wide',document.fullscreenElement?'Exit full screen':'Full screen')
 }
 
-function clock(s,audio) {
+function clock(s,audio,show) {
+  const waiting=()=>s.mode==='demo' && s.time>=raceTime && !show.stageReady() && !s.stageError
   const online=lobby(element,s,audio)
   let last=performance.now()
   function advance(now) {
     const previous=s.time,mode=s.mode
-    if(!online.advance())step(s,Math.max(0,now-last)*.001)
+    if(!online.advance() && !waiting())step(s,Math.max(0,now-last)*.001)
     last=Math.max(now,last)
-    audio.update(s,previous,mode)
+    if(waiting())audio.stop()
+    else audio.update(s,previous,mode)
   }
   function send(code) {
     advance(performance.now())
@@ -243,17 +230,17 @@ function clock(s,audio) {
     else if(!online.input(code))press(s,code)
     if(old!==s.game || ['slow','chapter','seek'].includes(code))audio.stop()
     if(s.sound && s.playing)audio.unlock()
-    audio.update(s,s.time)
+    if(!waiting())audio.update(s,s.time)
     s.dirty=true
   }
   return {advance,send,dispose:online.dispose}
 }
 
-function shot(show,s,aspect,now) {
+function shot(show,s,aspect,now,held) {
   if(s.mode==='demo')return show.update(s.time,aspect,s.view)
   if(s.mode==='ready')return show.start(s.game,null,aspect,now*.001)
   if(s.mode==='countdown')return show.start(s.game,s.time,aspect)
-  return show.game(s.game,s.after,aspect,s.view)
+  return show.game(s.game,held===null?s.after:finishHold+6+held,aspect,s.view)
 }
 
 function display(el) {
@@ -261,7 +248,55 @@ function display(el) {
   return screenBudget(Math.max(1,el.clientWidth),Math.max(1,el.clientHeight),window.devicePixelRatio||1,touch)
 }
 
-function start(el,renderer,show,raw,look) {
+function stageLoader(s,show,files){
+  let started=false,closed=false
+  function finish(error){
+    if(closed)return
+    if(error){
+      console.error('Celebration unavailable',error)
+      s.stageError=true
+    }
+    s.dirty=true
+    files.close()
+  }
+  return {
+    update(){
+      if(started || s.mode==='ready')return
+      started=true
+      show.prepareStage().then(()=>finish(null),finish)
+    },
+    close(){
+      closed=true
+      files.close()
+    }
+  }
+}
+
+function drawScene(el,renderer,s,show,look,stage,timer,title,resize,reduce){
+  const reader=element('#reader')
+  let previousDraw=-100,heldAt=null
+  renderer.setAnimationLoop(now=>{
+    if(reader.open)return
+    const hold=!reduce && show.stageReady() && finished(s) && championshipWin(s.game)
+    const idle=s.mode==='ready'||hold
+    if(!s.playing && !s.dirty && (!idle||document.hidden||now-previousDraw<(hold?41:32)))return
+    previousDraw=now
+    timer.advance(now)
+    stage.update()
+    if(title.layout(s.mode==='ready'))resize()
+    const aspect=el.clientWidth/Math.max(1,el.clientHeight)
+    heldAt=hold && finished(s) ? (heldAt??now) : null
+    const frame=shot(show,s,aspect,now,heldAt===null?null:(now-heldAt)*.001)
+    frame.camera.userData.reduceMotion=reduce
+    title.compose(frame,now)
+    look.focus(frame.camera)
+    renderer.render(frame.scene,frame.camera)
+    hud(s,frame.angle)
+    s.dirty=false
+  })
+}
+
+function start(el,renderer,show,raw,look,files) {
   const s={...session(),view:'Auto',dirty:true,sound:typeof AudioContext!=='undefined'}
   const audio=soundTrack(raw,error=>{
     console.error(error)
@@ -270,9 +305,11 @@ function start(el,renderer,show,raw,look) {
     element('#sound').disabled=true
   })
   element('#sound').disabled=!s.sound
-  const timer=clock(s,audio)
+  const stage=stageLoader(s,show,files)
+  const timer=clock(s,audio,show)
   controls(el,s,timer.send)
-  const title=entrance(el,element('#chooseRed'),element('#chooseBlue'),window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const title=entrance(el,element('#chooseRed'),element('#chooseBlue'),reduce)
   const resize=()=>{
     const width=Math.max(1,el.clientWidth),height=Math.max(1,el.clientHeight)
     renderer.setPixelRatio(display(el).ratio)
@@ -282,6 +319,7 @@ function start(el,renderer,show,raw,look) {
   window.addEventListener('resize',resize)
   window.addEventListener('pagehide',event=>{
     if(event.persisted)return
+    stage.close()
     timer.dispose()
     title.dispose()
     audio.close()
@@ -290,22 +328,7 @@ function start(el,renderer,show,raw,look) {
     renderer.dispose()
   })
   resize()
-  let previousDraw=-100
-  const reader=element('#reader')
-  renderer.setAnimationLoop(now=>{
-    if(reader.open)return
-    if(!s.playing && !s.dirty && (s.mode!=='ready'||document.hidden||now-previousDraw<32))return
-    previousDraw=now
-    timer.advance(now)
-    if(title.layout(s.mode==='ready'))resize()
-    const aspect=el.clientWidth/Math.max(1,el.clientHeight)
-    const frame=shot(show,s,aspect,now)
-    title.compose(frame,now)
-    look.focus(frame.camera)
-    renderer.render(frame.scene,frame.camera)
-    hud(s,frame.angle)
-    s.dirty=false
-  })
+  drawScene(el,renderer,s,show,look,stage,timer,title,resize,reduce)
   element('header').hidden=element('footer').hidden=false
   element('#loading').hidden=true
 }
@@ -321,7 +344,7 @@ function fallback(error) {
   video.onerror=()=>{
     element('#loading').hidden=false
     element('#unavailable').hidden=true
-    element('#loading [role=status]').textContent='Open Kambala.mp4 in the realism folder.'
+    element('#loading [role=status]').textContent='Reload the page to try again.'
     element('#loading progress').hidden=true
   }
 }
@@ -330,13 +353,16 @@ async function open() {
   const el=element('main'),canvas=element('canvas')
   const quality=display(el)
   const renderer=new THREE.WebGLRenderer({canvas,antialias:!quality.compact,powerPreference:'high-performance',outputBufferType:THREE.HalfFloatType})
-  let look
+  let look,files
   try {
+    const sets=JSON.parse(element('#resources').textContent)
+    files=gameAssets(quality.compact?sets.compact:sets.desktop,element('#loading progress'))
     look=photography(renderer)
-    const raw=await unpack('Preview.wav')
-    const show=await createShow(unpack,quality)
-    start(el,renderer,show,raw,look)
+    const show=await createShow(files.load,quality,true)
+    const raw=await files.load('Preview.wav')
+    start(el,renderer,show,raw,look,files)
   } catch(error) {
+    files?.close()
     look?.dispose()
     renderer.dispose()
     throw error
