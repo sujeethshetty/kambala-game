@@ -1,5 +1,86 @@
 import * as THREE from 'three'
 
+// The exported palm vertices sit inward of the wrist. Centre the bind pose
+// across the hand, leaving its length and the bracelet on the forearm intact.
+function alignPalm(actor,palm){
+  const {position,skinIndex,skinWeight}=actor.geometry.attributes
+  const slot=actor.skeleton.bones.indexOf(palm)
+  const inverse=actor.skeleton.boneInverses[slot]
+  const centre=new THREE.Vector3(),p=new THREE.Vector3()
+  let count=0
+  for(let i=0;i<position.count;i++){
+    if(skinIndex.getX(i)!==slot || skinWeight.getX(i)<.9)continue
+    centre.add(p.fromBufferAttribute(position,i).applyMatrix4(actor.bindMatrix).applyMatrix4(inverse))
+    count++
+  }
+  if(!count)throw Error('Missing palm weights')
+  inverse.elements[12]-=centre.x/count
+  inverse.elements[14]-=centre.z/count
+}
+
+function target(index,side,phase){
+  const beat=phase*6+index
+  const pulse=Math.sin(beat)
+  const wave=index%3===1
+  if(index%3===0){
+    const apart=Math.abs(Math.sin(phase*4+(index?Math.PI/2:0)))
+    const reach=.022+apart*(.155+.037*Math.sin(phase*2))
+    const hand=new THREE.Vector3(side*reach,1.31+.067*pulse,.46-.078*apart)
+    return {hand,open:0,swing:0,clap:true}
+  }
+  const resting=wave && side===(index===1?1:-1)
+  const burst=THREE.MathUtils.smoothstep(Math.sin(2*phase+index),-.85,.16)
+  const motion=wave?.88+.08*pulse:.715+.285*Math.sin(beat+.77*side)
+  const open=resting?.058+.035*pulse:burst*motion
+  const swing=wave?.139*Math.sin(beat-.72):side*.046*Math.sin(phase*3)
+  const x=side*(.254+.096*open)+open*swing
+  const y=.964+.819*open+.024*pulse
+  const z=.243+.115*Math.sin(Math.PI*open)-.061*open
+  return {hand:new THREE.Vector3(x,y,z),open,swing,clap:false}
+}
+
+// Solve the elbow in chest space. The upper arm leads the lift and the palm
+// follows the forearm with just enough rotation to open towards the track.
+function poseArm(arm,goal){
+  const {upper,fore,palm,side}=arm
+  const delta=goal.hand.sub(upper.position).sub(upper.parent.position)
+  const distance=delta.length(),a=fore.position.length(),b=palm.position.length()
+  if(distance>=a+b || distance<=Math.abs(a-b))throw Error('Unreachable cheer')
+  const along=delta.clone().normalize()
+  const pole=new THREE.Vector3(.72*side,-1,-.44)
+  pole.addScaledVector(along,-pole.dot(along)).normalize()
+  const reach=(a*a-b*b+distance*distance)/(2*distance)
+  const elbow=along.multiplyScalar(reach).addScaledVector(pole,Math.sqrt(a*a-reach*reach))
+  const lower=delta.sub(elbow).normalize()
+  const down=new THREE.Vector3(0,-1,0)
+  upper.quaternion.setFromUnitVectors(down,elbow.normalize()).multiply(arm.rest)
+  const lowerPose=new THREE.Quaternion().setFromUnitVectors(elbow,lower).multiply(upper.quaternion)
+  fore.quaternion.copy(upper.quaternion).invert().multiply(lowerPose)
+  const fingers=goal.clap?new THREE.Vector3(0,.75,.66):
+    lower.clone().lerp(new THREE.Vector3(goal.swing*1.73,1,.052),.51*goal.open)
+  fingers.normalize()
+  const across=new THREE.Vector3(1-.77*goal.open,0,-side*goal.open)
+  const back=across.clone().cross(fingers).normalize()
+  across.crossVectors(fingers,back)
+  const orientation=new THREE.Matrix4().makeBasis(across,fingers,back)
+  palm.quaternion.setFromRotationMatrix(orientation).premultiply(lowerPose.invert())
+}
+
+export function cheerPose(actor,index){
+  if(!actor?.isSkinnedMesh || !Number.isInteger(index) || index<0 || index>=6)throw TypeError('Invalid spectator')
+  const arms=['L','R'].map((name,i)=>{
+    const joint=part=>actor.skeleton.bones.find(b=>b.name.startsWith(part+name))
+    const upper=joint('Upper'),fore=joint('Fore'),palm=joint('Palm')
+    if(!upper || !fore || !palm)throw Error('Missing cheer joints')
+    alignPalm(actor,palm)
+    return {upper,fore,palm,side:i?1:-1,rest:upper.quaternion.clone()}
+  })
+  return seconds=>{
+    if(!Number.isFinite(seconds))throw RangeError('Missing cheer time')
+    for(const arm of arms)poseArm(arm,target(index,arm.side,seconds*Math.PI/3))
+  }
+}
+
 // The six cheer loops are baked into shared meshes. Keep the original shoulder,
 // spine and head influences so the same loop can react at each seat in turn.
 export function reactToRace(batch,actor) {
@@ -47,7 +128,7 @@ export function supporters(shader,clock) {
       float lean=smoothstep(-19.,-5.,gap)*(1.-smoothstep(-5.,2.,gap));
       float lift=smoothstep(-5.,1.5,gap)*(1.-smoothstep(3.,14.,gap));
       mat2 bend=incline(cheer.y*((.086+.093*response)*lean-(.048+.037*pulse)*lift));
-      mat2 raiseArm=incline(-cheer.x*lift*(.165+.284*lag+.15*response+.115*pulse));
+      mat2 raiseArm=incline(-cheer.x*lift*(.054+.068*lag+.041*response+.039*pulse));
     #endif`)
     .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
     #ifdef USE_INSTANCING

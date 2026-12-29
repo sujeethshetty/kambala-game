@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {test} from 'node:test'
-import {InstancedMesh,ShaderLib,Vector2} from 'three'
+import {InstancedMesh,ShaderLib,Vector2,Vector3} from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {createAction} from '../realism/source/action.mjs'
 import {expressions} from '../realism/source/expression.mjs'
@@ -102,3 +102,45 @@ function checkInfluence(actor,weights){
     if(joint.startsWith('Palm'))assert.ok(weights.getX(i)>.95,'hands left behind')
   }
 }
+
+function palmCentre(actor,slot){
+  const {position,skinIndex,skinWeight}=actor.geometry.attributes
+  const centre=new Vector3(),v=new Vector3()
+  let count=0
+  for(let i=0;i<position.count;i++){
+    if(skinIndex.getX(i)!==slot || skinWeight.getX(i)<.9)continue
+    centre.add(actor.getVertexPosition(i,v))
+    count++
+  }
+  assert.ok(count>20)
+  return centre.divideScalar(count)
+}
+
+test('crowd palms stay over the wrists, clap together and release between waves',async()=>{
+  const scene=await rig('Crowd')
+  const actors=scene.getObjectsByProperty('isSkinnedMesh',true)
+  for(const [i,actor] of actors.entries()){
+    const pose=stands.cheerPose(actor,i)
+    const span=[],heights=[]
+    let previous,first
+    for(let frame=0;frame<=96;frame++){
+      pose(frame/16)
+      scene.updateMatrixWorld(true)
+      const hands=[5,8].map(j=>palmCentre(actor,j))
+      const wrist=actor.skeleton.bones[5]
+      const local=wrist.worldToLocal(actor.localToWorld(hands[0].clone()))
+      assert.ok(Math.hypot(local.x,local.z)<.02,'Bent wrist on '+i)
+      span.push(hands[0].distanceTo(hands[1]))
+      heights.push(Math.max(hands[0].y,hands[1].y))
+      if(previous)assert.ok(hands.every((v,k)=>v.distanceTo(previous[k])<.22),'Hand jumped on '+i)
+      if(!first)first=hands
+      previous=hands
+    }
+    assert.ok(first.every((v,k)=>v.distanceTo(previous[k])<.001),'Loop seam')
+    if(i%3===0){
+      assert.ok(Math.max(...span)>.31 && Math.min(...span)<.064 && Math.min(...span)>.018,'Missed clap')
+    }else{
+      assert.ok(Math.max(...heights)>1.78 && Math.min(...heights)<1.38,'No recovery after cheering')
+    }
+  }
+})

@@ -5,7 +5,7 @@ import {eyelids,expressions} from './expression.mjs'
 import {raceField,awardField} from './field.mjs'
 import {stageDetails} from './stage.mjs'
 import {lighterMesh} from '../../scripts/compact-mesh.mjs'
-import {audience,reactToRace} from './stands.mjs'
+import {audience,reactToRace,cheerPose} from './stands.mjs'
 import {pavilionPlants} from './groves.mjs'
 import {eveningLight} from './evening.mjs'
 import {finishSurfaces} from './surfaces.mjs'
@@ -35,10 +35,11 @@ function playback({scene,animations}) {
 function bakeCheer(crowd,compact) {
   const play=playback(crowd)
   const actors=[]
-  crowd.scene.traverse(o=>{if(o.isSkinnedMesh) actors.push({source:o,frames:[]})})
+  crowd.scene.traverse(o=>{if(o.isSkinnedMesh) actors.push({source:o,frames:[],pose:cheerPose(o,actors.length)})})
   if(actors.length!==6)throw Error('The spectator group needs six rigs')
   for(let k=0;k<96;k+=compact?2:1) {
     play(k/16)
+    for(const actor of actors)actor.pose(k/16)
     crowd.scene.updateMatrixWorld(true)
     actors.forEach(actor=>actor.frames.push(snapshot(actor.source)))
   }
