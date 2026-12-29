@@ -59,6 +59,7 @@ test('sweat and cloth follow exertion, replay exactly and reset at the line',asy
     assert.ok(shader.uniforms.runTime)
     assert.equal(shader.uniforms.runTime,runTime)
     assert.match(shader.fragmentShader,/splatter/)
+    if(name==='Buffalo')assert.match(shader.fragmentShader,/skylight=.*\*hideEdge;/,'No blue wash at normal incidence')
     if(name==='Athlete')assert.match(shader.fragmentShader,/runnels.y\+=.*runTime/)
   }
   const sample=sampleTeam(root)

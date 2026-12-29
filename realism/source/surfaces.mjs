@@ -214,8 +214,8 @@ function hideLight(shader) {
     vec3 upWorld=transformDirectionByInverseViewMatrix(normal,viewMatrix);
     float slope=smoothstep(-.24,.96,upWorld.y);
     float grazing=1.-saturate(dot(normal,normalize(vViewPosition)));
-    float hideEdge=grazing*grazing;
-    vec3 skylight=vec3(.022,.037,.062)*slope*(.31+hideEdge);
+    float hideEdge=grazing*grazing*grazing;
+    vec3 skylight=vec3(.018,.023,.031)*slope*hideEdge;
     outgoingLight+=skylight*(1.-.74*deposit);
     #include <opaque_fragment>`)
 }
