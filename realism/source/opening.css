@@ -97,7 +97,6 @@ main.lineup {
 .lineup .seal svg {display:block;width:100%;height:auto;filter:drop-shadow(0 2px 2px #24120099)}
 .lineup .seal kbd {position:absolute;display:block;border:0;border-radius:0;padding:0;font:600 .66em/1 Georgia,serif;color:var(--gold)}
 .lineup #briefing small {color:#f4d3a1;letter-spacing:.21em;font-size:clamp(10px,.82vw,16px);padding-left:.21em}
-.lineup #briefing small span:last-child {color:#e5a94d;font-size:.8em;margin:0 1em}
 .lineup #loading {z-index:4;overflow:hidden;background:radial-gradient(ellipse at 50% 140%,#b16524,#481917 36%,#1b1118 63%,#100d17);gap:1.65dvh}
 #loading img {width:min(52vw,69dvh);height:auto}
 .lineup #loading progress {width:81%;height:4px;border:0;appearance:none;background:#ebbc652c}
@@ -157,7 +156,6 @@ main.lineup {
 #lobby::backdrop {background:#0f0615b8;backdrop-filter:blur(5px)}
 #lobby h2 {font:normal clamp(26px,7.2vw,36px) Georgia,serif;margin:16px 0 22px}
 #lobby small {font-size:10px;letter-spacing:.18em}
-#lobby small span {padding:0 5px}
 #lobby #exitRoom {position:absolute;right:5px;top:4px;width:42px;font:26px Georgia;border:none;background:none}
 #lobby label,#lobby legend {display:block;font-size:14px;text-align:left;color:#ffe0a7;padding:0}
 #lobby fieldset {border:0;padding:0 0 20px;margin:0 0 20px;border-bottom:1px solid #ffe1a82b}

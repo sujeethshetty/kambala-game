@@ -1,4 +1,4 @@
-import {startHeat,advanceHeat,cane,drive,championshipWin} from './heat.mjs'
+import {startHeat,advanceHeat,cane,drive,championshipWin,finishLine} from './heat.mjs'
 import {countdownTime,finishHold,length} from './show.mjs'
 
 export function session() {
@@ -9,6 +9,39 @@ export function roundLabel(game) {
   if(![1,2,3].includes(game?.round))throw RangeError('Invalid round')
   if(game.online)return 'Red '+game.score.red+' – '+game.score.blue+' Blue'
   return 'Round '+game.round+' of 3'
+}
+
+// Record crossing times at metre intervals. Compare both lanes at the
+// trailing team's position, even when the leader recently changed speed.
+function passage(){
+  const times=new Float64Array(finishLine+1)
+  let last=0,clock=0
+  return (x,t,point)=>{
+    if(t<clock){last=0;clock=0}
+    for(let m=Math.floor(last)+1;m<=x;m++){
+      times[m]=clock+(t-clock)*(m-last)/(x-last)
+    }
+    last=x
+    clock=t
+    if(point===x)return t
+    const lo=Math.floor(point),hi=Math.min(lo+1,x)
+    const end=hi===x?t:times[hi]
+    return times[lo]+(end-times[lo])*(point-lo)/(hi-lo)
+  }
+}
+
+export function raceGap(){
+  const red=passage(),blue=passage()
+  return game=>{
+    const a=game?.red?.x,b=game?.blue?.x,t=game?.time
+    if(!Number.isFinite(a+b+t)||Math.min(a,b,t)<0||Math.max(a,b)>finishLine)throw RangeError('Invalid race progress')
+    const point=Math.min(a,b)
+    const delta=blue(b,t,point)-red(a,t,point)
+    if(a===b)return 'Level'
+    const gap=Math.abs(delta)
+    const amount=gap<.01?'<0.01':gap.toFixed(2)
+    return amount+' s '+((a>b)===(game.team==='red')?'ahead':'behind')
+  }
 }
 
 export function outcome(game) {

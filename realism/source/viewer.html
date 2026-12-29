@@ -169,13 +169,13 @@ kbd{font:600 .85em system-ui;border:1px solid #ffeac57d;padding:1px 6px 2px;bord
         <span class="seal"><!-- seal --><kbd>2</kbd></span><span>Blue team</span>
       </button>
     </div>
-    <small><span id="seriesLabel">3 rounds</span> <span>◆</span> 360 m each</small>
+    <small id="seriesLabel">3 rounds</small>
   </section>
   <section id="live" hidden>
     <div id="course">
-      <div class="identity"><span id="racer"></span><time id="timer">0.000 s</time></div>
-      <progress id="red" value="0" max="360" aria-label="Red distance"></progress>
-      <progress id="blue" value="0" max="360" aria-label="Blue distance"></progress>
+      <div class="identity"><span id="racer"></span><span id="timer">Level</span></div>
+      <progress id="red" value="0" max="1" aria-label="Red progress"></progress>
+      <progress id="blue" value="0" max="1" aria-label="Blue progress"></progress>
     </div>
     <nav><button id="drive" aria-pressed="false"><kbd>↑</kbd> Hold to drive</button>
     <button id="strike"><kbd>Space</kbd> Tap to strike</button>
@@ -200,7 +200,7 @@ kbd{font:600 .85em system-ui;border:1px solid #ffeac57d;padding:1px 6px 2px;bord
 <div id="unavailable" hidden>3D unavailable · Film preview only</div>
 <dialog id="lobby" aria-labelledby="lobbyTitle">
   <button id="exitRoom" aria-label="Close and leave race">×</button>
-  <small>Best of three <span aria-hidden="true">◆</span> 360 m</small>
+  <small>Best of three</small>
   <h2 id="lobbyTitle">Play a friend</h2>
   <div id="localPlay" hidden>
     <p>Open <strong>Play-Kambala.command</strong> beside this game on your Mac. Choose this Mac or trusted Wi-Fi and keep Terminal open.</p>

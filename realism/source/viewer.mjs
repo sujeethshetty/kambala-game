@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import {gameAssets} from './loading.mjs'
 import {cameraNames,createShow,raceTime,finishHold,countdownTime,length} from './show.mjs'
-import {session,step,press,finished,showResult,resultReady,roundLabel,outcome} from './controls.mjs'
+import {session,step,press,finished,showResult,resultReady,roundLabel,outcome,raceGap} from './controls.mjs'
 import {hitDelay,finishLine,championshipWin} from './heat.mjs'
 import {soundTrack} from './audio.mjs'
 import {photography} from './photography.mjs'
@@ -26,12 +26,12 @@ function teamName(colour) {
   return colour==='red'?'Red':'Blue'
 }
 
-function meters(g,waiting) {
+function meters(g,waiting,gap) {
   label('racer',teamName(g.team)+' · '+(g.online?g.score[g.team]+'–'+g.score[g.opponent]:g.round+'/3'))
   element('#racer').className=g.team
-  label('timer',g.time.toFixed(3)+' s')
-  element('#red').value=g.red.x
-  element('#blue').value=g.blue.x
+  label('timer',gap)
+  element('#red').value=g.red.x/finishLine
+  element('#blue').value=g.blue.x/finishLine
   const age=g.time-g.swing
   const snap=age>=hitDelay && age<hitDelay+.128 && g.status==='racing'
   element('#strike').disabled=element('#reset').disabled=waiting
@@ -39,15 +39,11 @@ function meters(g,waiting) {
   element('#drive').setAttribute('aria-pressed',String(g.driving))
 }
 
-function result(g) {
+function result(g,gap) {
   const kick=g.status==='disqualified',won=g.status==='won'
   const copy=outcome(g)
-  const gap=Math.abs(g.red.x-g.blue.x)
-  const margin=gap<.01?'under 1 cm':gap.toFixed(2)+' m'
-  const detail=won?'You finished '+margin+' ahead.':'You finished '+margin+' behind.'
-  const elapsed=g.time.toFixed(3)+' s'
-  const out=g.opponentOut?g.opponent:(kick||g.bothOut)?g.team:null
-  label('summary',roundLabel(g)+' · '+(out?g[out].x.toFixed(0)+' m':elapsed))
+  const detail='You finished '+gap+'.'
+  label('summary',roundLabel(g)+' · '+g.time.toFixed(3)+' s')
   label('result',copy.title)
   label('retry',copy.action)
   element('#retry').disabled=Boolean(g.waiting)
@@ -88,10 +84,10 @@ function photo(s) {
   if(!shot)return
   const copy=outcome(g)
   label('flag',showResult(s)?copy.title:'Finish')
-  label('winningTime',showResult(s) && g.status==='won'?copy.caption:finishLine+' m · '+g.time.toFixed(3)+' s')
+  label('winningTime',showResult(s) && g.status==='won'?copy.caption:g.time.toFixed(3)+' s')
 }
 
-function hud(s,angle) {
+function hud(s,angle,gap) {
   const demo=s.mode==='demo',ready=s.mode==='ready',waiting=s.mode==='countdown'
   const resultVisible=resultReady(s)
   element('#intro').hidden=element('#briefing').hidden=!ready
@@ -111,8 +107,8 @@ function hud(s,angle) {
   element('#reset').hidden=Boolean(s.game.online)
   lights(s)
   photo(s)
-  if(resultVisible)return result(s.game)
-  if(waiting || (s.mode==='race' && s.game.status==='racing'))return meters(s.game,waiting)
+  if(resultVisible)return result(s.game,gap)
+  if(waiting || (s.mode==='race' && s.game.status==='racing'))return meters(s.game,waiting,gap)
   if(!demo)return
   element('#speed').setAttribute('aria-pressed',String(s.rate!==1))
   element('#seek').value=s.time
@@ -266,6 +262,7 @@ function display(el) {
 
 function drawScene(el,renderer,s,show,look,stage,timer,title,resize,reduce){
   const reader=element('#reader')
+  const gap=raceGap()
   let previousDraw=-100
   renderer.setAnimationLoop(now=>{
     if(reader.open)return
@@ -283,7 +280,7 @@ function drawScene(el,renderer,s,show,look,stage,timer,title,resize,reduce){
     look.focus(frame.camera)
     renderer.render(frame.scene,frame.camera)
     timer.presented(frame.angle)
-    hud(s,frame.angle)
+    hud(s,frame.angle,gap(s.game))
     s.dirty=false
   })
 }
