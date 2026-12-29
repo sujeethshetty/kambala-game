@@ -432,15 +432,25 @@ function view(camera,name,z,time,aspect,prize) {
   frameView(camera,eye,aim,z,aspect,fov,prize?.04:clip)
 }
 
-function strideCamera(camera,name,z,time){
-  if(camera.userData.reduceMotion || !['Runner','Hooves'].includes(name))return
+function strideCamera(camera,name,z,time,speed){
+  if(camera.userData.reduceMotion)return
+  const runout=THREE.MathUtils.smoothstep(finishLine-2.08-z,.01,9)
+  const gain=runout*THREE.MathUtils.smoothstep(time,0,.57)*THREE.MathUtils.smoothstep(speed,3,13.5)
+  camera.userData.rush=gain
+  camera.userData.clock=time
   const phase=(z+2.08)/4.21
-  const gain=THREE.MathUtils.smoothstep(time,0,.42)
-  const lift=name==='Runner'?-.012*Math.cos(4*Math.PI*phase-.89):.006*Math.sin(8*Math.PI*(phase-.062))
-  camera.position.y+=lift*gain
+  // Front hooves enter the water at .435 and .565 of the lead animal's stride.
+  const beat=Math.cos(4*Math.PI*phase)*(.52+.48*Math.cos(2*Math.PI*(phase-.50)))
+  const height=name==='Runner'?-.012*Math.cos(4*Math.PI*phase-.89):.007*beat
+  camera.position.y+=height*gain
+  if(name==='Race'||name==='Chase'||name==='Head-on'){
+    camera.fov+=1.45*gain
+    camera.updateProjectionMatrix()
+  }
 }
 
 function frameView(camera,eye,aim,z,aspect,fov,clip,bank=false) {
+  camera.userData.rush=0
   // Leave room for both thumbs. A portrait tablet needs the same vertical
   // coverage as a phone, while a wide phone needs space below the hooves.
   const compact=camera.userData.compact
@@ -532,17 +542,18 @@ function ceremony(award,quality,surfaces,load,optimizer){
     surfaces.apply(cast)
     const start=_prize(award,cast,quality)
     pavilionPlants(award,surfaces.soil)
-    eveningLight(award)
-    if(warm){
-      const camera=new THREE.PerspectiveCamera(28,16/9,.04,668)
-      camera.position.set(0,1.45,10.96)
-      camera.layers.enable(1)
-      camera.userData.compact=quality.compact
-      const heroes=[cast.Champion.scene,cast.BlueChampion.scene]
-      award.add(...heroes)
-      try{await warm({scene:award,camera})}
-      finally{award.remove(...heroes)}
-    }
+    const heroes=[cast.Champion.scene,cast.BlueChampion.scene]
+    award.add(...heroes)
+    try{
+      eveningLight(award)
+      if(warm){
+        const camera=new THREE.PerspectiveCamera(28,16/9,.04,668)
+        camera.position.set(0,1.45,10.96)
+        camera.layers.enable(1)
+        camera.userData.compact=quality.compact
+        await warm({scene:award,camera})
+      }
+    }finally{award.remove(...heroes)}
     dance=start
   }
   return {
@@ -616,7 +627,7 @@ function views(camera,race,award,run,stage){
       if(prize)stage.play(after-finishHold,state.team)
       view(camera,angle,z,fall?elapsed:t,aspect,prize)
       if(fall && state.opponentOut)camera.position.x+=6.4
-      if(!prize && state.status==='racing')strideCamera(camera,angle,z,t)
+      if(!prize && state.status==='racing')strideCamera(camera,angle,z,t,state[state.team].speed)
       if(!prize)run.cheer(state.time+elapsed,z,camera)
       return {scene:prize?award:race,camera,angle}
     },
@@ -628,7 +639,7 @@ function views(camera,race,award,run,stage){
       const z=prize?0:run.preview(t)
       if(prize)stage.play(t-raceTime,'red')
       view(camera,angle,z,t,aspect,prize)
-      if(!prize)strideCamera(camera,angle,z,t)
+      if(!prize)strideCamera(camera,angle,z,t,12*THREE.MathUtils.smoothstep(t,.55,1.65))
       if(!prize)run.cheer(t,z,camera)
       return {scene:prize?award:race,camera,angle}
     }

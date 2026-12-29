@@ -38,14 +38,16 @@ export function supporters(shader,clock) {
     #ifdef USE_INSTANCING
       vec2 stand=instanceMatrix[3].xz;
       float lag=fract(dot(stand,vec2(.618,.851)));
+      float response=fract(dot(stand,vec2(.337,.419)));
+      float pulse=sin(passingTeam.x*(3.1+response*2.9)+13.7*lag);
       float gap=passingTeam.y-stand.y-3.4*lag;
       float look=sign(stand.x-3.2)*atan(gap,6.)*(.248+.15*lag);
       look+=.064*sin(1.754*passingTeam.x+lag*23.);
       mat2 watchAngle=incline(-look*(.32*cheer.y+.68*cheer.z));
       float lean=smoothstep(-19.,-5.,gap)*(1.-smoothstep(-5.,2.,gap));
       float lift=smoothstep(-5.,1.5,gap)*(1.-smoothstep(3.,14.,gap));
-      mat2 bend=incline(cheer.y*(.129*lean-.048*lift));
-      mat2 raiseArm=incline(-cheer.x*lift*(.237+.276*lag));
+      mat2 bend=incline(cheer.y*((.086+.093*response)*lean-(.048+.037*pulse)*lift));
+      mat2 raiseArm=incline(-cheer.x*lift*(.165+.284*lag+.15*response+.115*pulse));
     #endif`)
     .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
     #ifdef USE_INSTANCING

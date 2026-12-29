@@ -579,6 +579,14 @@ function testFieldDetail() {
   const seats=()=>fans.children.reduce((count,batch)=>count+batch.count,0)
   const side=seats()
   const chase=live(g,0,'Chase').camera
+  const racingLens=chase.fov,position=chase.position.clone()
+  chase.userData.reduceMotion=true
+  live(g,0,'Chase')
+  assert.ok(chase.fov<racingLens && chase.userData.rush===0)
+  assert.ok(position.distanceTo(chase.position)<.022)
+  chase.userData.reduceMotion=false
+  live(g,0,'Chase')
+  assert.ok(chase.position.equals(position),'Repeating the same frame moved the camera')
   const player=new Vector3(0,1,g.red.x-2.08).applyMatrix4(chase.matrixWorldInverse)
   const rival=new Vector3(6.4,1,g.red.x-4.08).applyMatrix4(chase.matrixWorldInverse)
   assert.ok(rival.z<player.z,'The rival dominates the chase when trailing by two metres')
@@ -656,6 +664,12 @@ function testStageLight(stage) {
   const gala=new Map()
   stage.traverse(obj=>{if(obj.isMesh && obj.material.name)gala.set(obj.material.name,obj.material)})
   assert.ok(gala.get('Athlete')?.map?.channel===1 && gala.get('Cornea')?.alphaTest>0,'Missing champion textures')
+  stage.getObjectByName('Winner').traverse(obj=>{
+    const m=obj.material
+    if(m?.map?.image.data?.length===1024*1024){
+      assert.ok(compiled(m).fragmentShader.includes('vMapUv).rrr'),'Missing neutral texture on '+m.name)
+    }
+  })
   const actor=stage.getObjectByName('CrimsonDance')
   actor.traverse(obj=>{if(obj.isMesh && obj.material.name)gala.set(obj.material.name,obj.material)})
   const skin=gala.get('Stage skin')
@@ -801,6 +815,8 @@ function testLight() {
   const flank=compiled(hide)
   assert.match(flank.fragmentShader,/coatGrain/)
   assert.match(flank.fragmentShader,/wetLegs/)
+  assert.equal(hide.map.image.data.length,1024*1024,'Store the neutral grain once per pixel')
+  assert.match(flank.fragmentShader,/vMapUv\).rrr/)
   assert.match(compiled(groups.get('Clay')).fragmentShader,/bankSpecular/)
   assert.match(scene.getObjectByName('Flooded lanes').material.fragmentShader,/siltDepth/)
   assert.match(compiled(groups.get('Coconut leaves')).fragmentShader,/leafLight/)

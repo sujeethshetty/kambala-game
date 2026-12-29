@@ -212,6 +212,10 @@ function finish(material,field,bank) {
   const light=lamplight(material.name==='Brass')
   material.onBeforeCompile=function(shader,renderer){
     previous.call(this,shader,renderer)
+    if(material.map?.format===RedFormat){
+      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+        'diffuseColor.rgb*=texture2D(map,vMapUv).rrr;')
+    }
     shader.fragmentShader=shader.fragmentShader.replace('#include <lights_pars_begin>',light)
     if(field)air(shader,field)
     if(bank)warmBank(shader,field.bankLamps)

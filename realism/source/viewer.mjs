@@ -258,7 +258,10 @@ function shot(show,s,aspect,now,after) {
 
 function display(el) {
   const touch=window.matchMedia('(pointer: coarse)').matches
-  return screenBudget(Math.max(1,el.clientWidth),Math.max(1,el.clientHeight),window.devicePixelRatio||1,touch)
+  return screenBudget(Math.max(1,el.clientWidth),Math.max(1,el.clientHeight),window.devicePixelRatio||1,touch,{
+    hardwareConcurrency:window.navigator?.hardwareConcurrency??8,
+    deviceMemory:Reflect.get(window.navigator??{},'deviceMemory')??8
+  })
 }
 
 function drawScene(el,renderer,s,show,look,stage,timer,title,resize,reduce){
@@ -346,7 +349,7 @@ async function open() {
   try {
     const sets=JSON.parse(element('#resources').textContent)
     files=gameAssets(quality.compact?sets.compact:sets.desktop,element('#loading progress'))
-    look=photography(renderer)
+    look=photography(renderer,quality)
     const show=await createShow(files.load,quality,true)
     const frame=show.start(session().game,null,el.clientWidth/Math.max(1,el.clientHeight))
     const [raw]=await Promise.all([files.load('Preview.wav'),warmFrame(renderer,frame)])

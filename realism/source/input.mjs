@@ -1,11 +1,14 @@
-export function screenBudget(width,height,dpr,touch) {
+export function screenBudget(width,height,dpr,touch,device={hardwareConcurrency:8,deviceMemory:8}) {
   if(![width,height,dpr].every(n=>Number.isFinite(n)&&n>0))throw RangeError('Invalid display size')
   const short=Math.min(width,height)
   const phone=short<=590
-  const compact=phone || (touch && short<=1050) || Math.max(width,height)<=1024
-  const pixels=phone?760000:compact?1450000:3686400
+  const limited=(device.hardwareConcurrency??8)<=4 || (device.deviceMemory??8)<=4
+  const low=phone || limited
+  const compact=low || (touch && short<=1050) || Math.max(width,height)<=1024
+  const tier=low?'low':compact?'medium':'high'
+  const pixels=phone?760000:limited?1060000:compact?1450000:3686400
   const ratio=Math.min(dpr,phone?1.5:2,2560/Math.max(width,height),Math.sqrt(pixels/(width*height)))
-  return {ratio,compact,shadow:phone?1024:compact?1536:2048,water:phone?640:compact?896:1280}
+  return {ratio,compact,tier,shadow:low?1024:compact?1536:2048,water:low?640:compact?896:1280}
 }
 
 // Keep ownership of the drive finger while another finger taps the cane.

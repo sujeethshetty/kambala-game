@@ -38,16 +38,15 @@ function maps(bytes,compact) {
   if(raw.length!==6*n*n+4||String.fromCharCode(...raw.subarray(0,4))!=='KPB1')throw Error('Invalid surface fields')
   const normalMap=normalTile(raw.subarray(4,4+4*n*n),compact)
   const shading=raw.subarray(4+4*n*n)
-  const albedo=new Uint8Array(4*n*n)
+  const albedo=new Uint8Array(n*n)
   const mask=new Uint8Array(2*n*n)
   for(let i=0;i<mask.length;i+=2) {
     const tint=shading[i]
-    albedo[i*2]=albedo[i*2+1]=albedo[i*2+2]=tint
-    albedo[i*2+3]=255
+    albedo[i/2]=tint
     mask[i]=Math.min(255,166+tint*.45)
     mask[i+1]=shading[i+1]
   }
-  const map=tile(albedo,n,THREE.RGBAFormat)
+  const map=tile(albedo,n,THREE.RedFormat)
   map.colorSpace=THREE.LinearSRGBColorSpace
   const roughnessMap=tile(mask,n,THREE.RGFormat)
   return {map,roughnessMap,aoMap:roughnessMap,normalMap}

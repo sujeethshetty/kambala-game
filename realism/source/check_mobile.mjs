@@ -148,6 +148,8 @@ async function testPhone() {
   drive(game,true)
   const field=show.start(game,null,390/844).scene
   mobileMeshes(field)
+  assert.ok(!field.getObjectByName('Fine spray'),'Mist on the low tier')
+  assert.ok(field.getObjectByName('Water beads'),'Missing low-tier impacts')
   raceDetail(show)
   for(const aspect of [1024/768,1180/820,568/244,844/390,16/9,768/1024,390/844]){
     for(const view of ['Auto','Chase','Trackside'])controlsClear(show,aspect,view)

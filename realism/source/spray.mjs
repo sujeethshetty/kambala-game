@@ -160,7 +160,7 @@ function geometry() {
   return geo
 }
 
-function burst(random) {
+function burst(random,low) {
   const drops=Array.from({length:270},(_,i)=>{
     const clay=i<8,lift=random()<.41
     return {clay,delay:(lift?.051:.001)+random()*(lift?.05:.033),
@@ -175,6 +175,7 @@ function burst(random) {
     const crest=(.067+Math.sin(Math.PI*u))**.44*(.945+.142*Math.cos(17*u+arc)+.104*random())
     return {x:Math.cos(angle)*spread,z:-Math.sin(angle)*spread,vy:crest*(i>=42?3.58:2.94)}
   })
+  if(low)drops.length=124
   return {drops,fans,born:-2,scale:0,x:0,z:0,age:0,origin:0,push:0}
 }
 
@@ -328,11 +329,11 @@ function landingPool(water){
   }
 }
 
-export function sprayMesh(marks,ripples,water=undefined) {
+export function sprayMesh(marks,ripples,water=undefined,low=false) {
   if(marks?.Red?.length!==10 || marks?.Indigo?.length!==10 || !ripples?.isTexture)throw Error('Missing strike measurements')
   let seed=6217
   const random=()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}
-  const events=Array.from({length:40},()=>burst(random))
+  const events=Array.from({length:40},()=>burst(random,low))
   const wake=new THREE.MeshPhongMaterial({color:0x946238,opacity:.257,transparent:true,
     depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true})
   const noise=breakup()
@@ -341,12 +342,13 @@ export function sprayMesh(marks,ripples,water=undefined) {
   const ripplesAtRest=landingPool(water)
   const strength=filmLayer.uniforms.filmStrength.value
   const mesh=new THREE.Mesh(geometry(),[filmLayer,wake])
-  const beads=droplets('Water beads',false),clods=droplets('Clods',true),clouds=mist(noise)
+  const beads=droplets('Water beads',false),clods=droplets('Clods',true),clouds=low?null:mist(noise)
   const pose=new THREE.Matrix4(),tint=new THREE.Color()
   const {position:p,normal}=mesh.geometry.attributes
   normal.setUsage(THREE.DynamicDrawUsage)
   mesh.frustumCulled=false
-  mesh.add(beads,clods,clouds)
+  const particles=clouds?[beads,clods,clouds]:[beads,clods]
+  mesh.add(...particles)
   let last=-1,distance=0,owner=''
   return {mesh,draw(time,team){
     if(!Number.isFinite(time+team?.distance+team?.speed+team?.phase) || !marks[team.prefix])throw Error('Invalid splash time')
@@ -360,7 +362,7 @@ export function sprayMesh(marks,ripples,water=undefined) {
     ripplesAtRest.start(team)
     if(!mesh.visible)return
     if(water)contacts(events,previous,water.soles.value,team,time,dt,reset)
-    beads.count=clods.count=clouds.count=0
+    for(const drops of particles)drops.count=0
     p.array.fill(0)
     strength.fill(0)
     events.forEach((hit,i)=>{
@@ -372,10 +374,10 @@ export function sprayMesh(marks,ripples,water=undefined) {
       sheets(hit,p,i)
       if(strength[i]>0)normals(p,normal,i*588)
       scatter(hit,beads,clods,pose,tint,ripplesAtRest.land)
-      plume(hit,clouds,pose,tint)
+      if(clouds)plume(hit,clouds,pose,tint)
     })
     p.needsUpdate=normal.needsUpdate=true
-    for(const drops of [beads,clods,clouds]){
+    for(const drops of particles){
       drops.instanceMatrix.needsUpdate=true
       if(drops.instanceColor)drops.instanceColor.needsUpdate=true
     }
