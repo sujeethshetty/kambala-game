@@ -201,7 +201,17 @@ function surfaceLight(shader,profile=null,coverage='') {
 
 function hideLight(shader) {
   surfaceLight(shader)
-  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+  shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+    // Let the hair lie along the flank and curve round the shoulder in bind space.
+    float wetLegs=1.-smoothstep(.42,1.38,heights.x+.19*(fine-.5));
+    vec2 lay=vec2(restPoint.z+.38*restPoint.x,heights.x+.13*sin(3.1*restPoint.z)+.14*restPoint.x);
+    vec2 coatGrain=texture2D(normalMap,lay*vec2(1.91,8.31)).rg*2.-1.;
+    float fur=smoothstep(.14,.88,heights.x)*(1.-deposit);
+    normal=normalize(normal+tbn*vec3(coatGrain*vec2(.21,.46)*fur,0.));
+    float folds=texture2D(roughnessMap,lay*vec2(3.67,.79)).g;
+    diffuseColor.rgb*=.84+.39*folds;
+    roughnessFactor=clamp(roughnessFactor+.105*(1.-wetLegs)-.158*wetLegs+.124*(folds-.5),.205,.81);`)
+    .replace('#include <opaque_fragment>',`
     vec3 upWorld=transformDirectionByInverseViewMatrix(normal,viewMatrix);
     float slope=smoothstep(-.24,.96,upWorld.y);
     float grazing=1.-saturate(dot(normal,normalize(vViewPosition)));
@@ -213,7 +223,8 @@ function hideLight(shader) {
 
 function complexion(shader,surfaces,mudLoad) {
   silt(shader,surfaces.Earth.map,mudLoad||{value:.71})
-  surfaceLight(shader,surfaces.profile,'1.-deposit')
+  if(mudLoad)surfaceLight(shader)
+  else surfaceLight(shader,surfaces.profile,'1.-deposit')
   shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',`
       vec2 uv=vRoughnessMapUv;
       float oil=1.-vColor.a;
@@ -286,6 +297,22 @@ function eye(map) {
   return iris
 }
 
+function racingCloth() {
+  return `
+    float redDye=smoothstep(.074,.15,vColor.r-2.12*vColor.g);
+    float blueDye=smoothstep(.086,.17,vColor.b-vColor.r);
+    float dyed=max(redDye,blueDye)*(1.-deposit);
+    float weaveHeight=restPoint.y+.012*sin(restPoint.x*16.);
+    float border=abs(weaveHeight-.832);
+    float stripe=min(border,abs(weaveHeight-1.676));
+    float thread=1.-smoothstep(.012,.018+fwidth(weaveHeight),abs(stripe-.032));
+    thread*=1.-smoothstep(.02,.08,fwidth(weaveHeight));
+    vec3 clothHue=mix(vec3(.44,.012,.008),vec3(.021,.134,.59),blueDye);
+    diffuseColor.rgb+=clothHue*(.33+.28*yarn)*dyed;
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.85,.735,.424),.82*blueDye*thread*(1.-deposit));
+    roughnessFactor=mix(.72+.11*yarn,roughnessFactor,dyed);`
+}
+
 function cotton(m,earth,mudLoad) {
   m.roughness=.976
   m.ior=1.366
@@ -305,6 +332,7 @@ function cotton(m,earth,mudLoad) {
       float water=smoothstep(.402,.769,damp+.28*(grain-.55));
       diffuseColor.rgb*=mix(.964,.66,water)*(.474+.73*yarn);
       roughnessFactor=max(roughnessFactor,.881-.15*water);
+      ${mudLoad?racingCloth():''}
       #include <metalnessmap_fragment>`)
   }
   m.customProgramCacheKey=()=>mudLoad?'track cotton':'dry cotton'
@@ -376,6 +404,8 @@ function dress(source,surfaces,mudLoad,onStage) {
     roughness:source.roughness,metalness:source.metalness,clearcoat,clearcoatRoughness:gloss,
     normalScale:new THREE.Vector2(strength,strength),side:name==='Palm'?THREE.DoubleSide:source.side
   })
+  if(mudLoad && name==='Timber')Object.assign(m,{roughness:.81,clearcoat:.048})
+  if(mudLoad && name==='Brass')Object.assign(m,{roughness:.399,metalness:.87})
   if(name==='Weave')cotton(m,surfaces.Earth.map,mudLoad)
   if(name==='Buffalo'){
     m.sheen=.176
@@ -386,9 +416,9 @@ function dress(source,surfaces,mudLoad,onStage) {
   if(name==='Banner')m.side=THREE.DoubleSide
   if(name==='Silk'||name==='Wool')costume(m,onStage)
   if(onStage && name==='Brass')Object.assign(m,{roughness:.613,clearcoat:.04,envMapIntensity:.85})
-  if(name==='Horn')Object.assign(m,{roughness:.596,ior:1.469,specularIntensity:.688})
+  if(name==='Horn')Object.assign(m,{roughness:.467,ior:1.469,specularIntensity:.688})
   if(name==='Skin')Object.assign(m,{roughness:.691,ior:1.415,specularIntensity:.726})
-  if(name==='Muzzle')Object.assign(m,{roughness:.515,ior:1.374,specularIntensity:.586})
+  if(name==='Muzzle')Object.assign(m,{roughness:.428,ior:1.374,specularIntensity:.586})
   if(name==='Buffalo')Object.assign(m,{roughness:.762,ior:1.41,specularIntensity:.651})
   if(mudLoad && ['Buffalo','Skin','Horn'].includes(name)){
     m.onBeforeCompile=shader=>{

@@ -63,7 +63,7 @@ function distant(near) {
 }
 
 function leaf(breeze,station,compact) {
-  const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})
+  const mat=new THREE.MeshLambertMaterial({name:'Rice blades',vertexColors:true,side:THREE.DoubleSide})
   mat.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{breeze,station,reach:{value:compact?51:72}})
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>

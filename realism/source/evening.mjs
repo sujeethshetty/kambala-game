@@ -119,8 +119,13 @@ function trampledBank(shader) {
       float mark=bankFade*max(footprint,wetMud);
       diffuseColor.rgb*=1.-mark*.667;
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.267,.145,.049),rootlet*bankFade*.74);
-      roughnessFactor=mix(roughnessFactor,.235,mark*.78);
+      roughnessFactor=mix(roughnessFactor,.492,mark*.78);
     }`)
+    .replace('#include <opaque_fragment>',`
+      float bankSpecular=max(max(outgoingLight.r,outgoingLight.g),outgoingLight.b);
+      float waterline=1.-smoothstep(.074,.244,bundPos.y);
+      outgoingLight/=1.+(.67+1.66*waterline)*max(0.,bankSpecular-.122);
+      #include <opaque_fragment>`)
 }
 
 // Crown meshes carry their flexibility. Pin the trunks and fruit to the bank.
@@ -212,6 +217,13 @@ function finish(material,field,bank) {
     if(bank)warmBank(shader,field.bankLamps)
     if(bank && material.name==='Clay')trampledBank(shader)
     if(field && (material.name==='Palm'||material.name==='Coconut leaves'))fronds(shader,field.time)
+    if(field && (material.name==='Coconut leaves'||material.name==='Rice blades')){
+      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+        float leafLight=smoothstep(.04,.88,dot(normalize(hazeRay),sunAxis));
+        float veins=smoothstep(.09,.38,diffuseColor.g);
+        outgoingLight+=vec3(.38,.29,.062)*leafLight*veins*diffuseColor.rgb;
+        #include <opaque_fragment>`)
+    }
     if(field && material.name==='Palm')bark(shader)
     if(field && material.name==='FarRice')paddyColour(shader)
     if(field && material.name==='Leather')ditches(shader)
