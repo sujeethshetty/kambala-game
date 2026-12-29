@@ -748,6 +748,19 @@ function testLight() {
   const stage=show.update(raceTime+1,16/9).scene
   testStageLight(stage)
   testTwilight(scene)
+  const sun=scene.getObjectByName('Flooded lanes').material.uniforms.sunDirection
+  const lights=scene.children.filter(o=>o.isDirectionalLight)
+  const key=lights.find(o=>o.castShadow)
+  const axis=key.position.clone().sub(key.target.position).normalize()
+  show.start(startHeat(),null,16/9)
+  assert.ok(key.position.z-key.target.position.z<13,'Preserve the title light before the first menu draw')
+  live(startHeat())
+  assert.ok(axis.dot(sun.value)>.99999,'Light must follow the reflected sun')
+  assert.equal(scene.getObjectByName('Sky').material.uniforms.sunAxis,sun)
+  assert.ok(lights.every(o=>o===key || o.intensity<key.intensity*.28),'Competing keys')
+  const shades=[]
+  scene.traverse(o=>{if(o.material?.name==='Canopy')shades.push(o.castShadow)})
+  assert.ok(shades.length && shades.every(Boolean),'Missing canopy shade')
   for(const world of [scene,stage]){
     assert.ok(world.environment?.isTexture && world.environment!==world.background,'Missing HDR lighting')
     assert.ok(world.environment.image.width>=1024)

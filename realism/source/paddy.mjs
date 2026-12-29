@@ -213,7 +213,7 @@ export function floodedTrack(soil,width=1280) {
   if(!soil?.isTexture || ![640,896,1280].includes(width))throw Error('Missing clay bed')
   const water=new Water(new THREE.PlaneGeometry(12.24,finishLine+20.7),{
     textureWidth:width,textureHeight:width*9/16,waterNormals:waves(),waterColor:0x775031,
-    sunColor:0xffd3a5,sunDirection:new THREE.Vector3(-.233,.034,.965).normalize(),fog:true
+    sunColor:0xffd3a5,sunDirection:new THREE.Vector3(-.233,.081,.965).normalize(),fog:true
   })
   const mat=water.material
   mat.uniforms.bed={value:soil}

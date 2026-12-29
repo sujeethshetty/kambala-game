@@ -320,10 +320,10 @@ function _track(scene,assets,quality) {
   const cheer=stands(scene,assets.Crowd,assets.seats,quality.compact,teams)
   scene.add(assets.Red.scene,assets.Indigo.scene)
   const blueFirst=[teams[1],teams[0]]
-  function grid(team,time,round) {
+  function grid(team,time,round,title) {
     const order=team==='blue'?blueFirst:teams
     order.forEach((pair,i)=>pair.place(0,0,-1,-1,i,time,i===1?round:3))
-    field(time,order)
+    field(time,order,order[0].z,title)
     return order[0].z
   }
   function preview(t) {
@@ -590,7 +590,7 @@ function views(camera,race,award,run,stage){
     start(state,t,aspect,idle=0) {
       if(!state?.red || !Number.isFinite(aspect+idle) || aspect<=0 || idle<0 ||
         (t!==null && (!Number.isFinite(t)||t<0||t>countdownTime)))throw RangeError('Start view range')
-      const z=run.grid(t===null?'red':state.team,t??idle,t===null||state.online?3:state.round)
+      const z=run.grid(t===null?'red':state.team,t??idle,t===null||state.online?3:state.round,t===null)
       lineup(camera,z,t,aspect,idle)
       run.cheer(t??idle,z,camera)
       return {scene:race,camera,angle:t===null?'Teams':'Countdown'}

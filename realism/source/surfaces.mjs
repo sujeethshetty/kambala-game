@@ -199,6 +199,18 @@ function surfaceLight(shader,profile=null,coverage='') {
   shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',light)
 }
 
+function hideLight(shader) {
+  surfaceLight(shader)
+  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+    vec3 upWorld=transformDirectionByInverseViewMatrix(normal,viewMatrix);
+    float slope=smoothstep(-.24,.96,upWorld.y);
+    float grazing=1.-saturate(dot(normal,normalize(vViewPosition)));
+    float hideEdge=grazing*grazing;
+    vec3 skylight=vec3(.022,.037,.062)*slope*(.31+hideEdge);
+    outgoingLight+=skylight*(1.-.74*deposit);
+    #include <opaque_fragment>`)
+}
+
 function complexion(shader,surfaces,mudLoad) {
   silt(shader,surfaces.Earth.map,mudLoad||{value:.71})
   surfaceLight(shader,surfaces.profile,'1.-deposit')
@@ -380,7 +392,7 @@ function dress(source,surfaces,mudLoad,onStage) {
   if(mudLoad && ['Buffalo','Skin','Horn'].includes(name)){
     m.onBeforeCompile=shader=>{
       silt(shader,surfaces.Earth.map,mudLoad)
-      if(name==='Buffalo')surfaceLight(shader)
+      if(name==='Buffalo')hideLight(shader)
     }
   }
   if(name==='Athlete'){
@@ -415,7 +427,7 @@ function dressSubjects(assets,surfaces) {
       if(!cache.has(original))cache.set(original,dress(original,surfaces,asset.scene.userData.mudLoad,name.endsWith('Dance')))
       o.material=cache.get(original)
       o.receiveShadow=true
-      if(name==='Landscape' || name==='Pavilion')o.castShadow=['Timber','Palm','Weave','Silk','Brass'].includes(o.material.name)
+      if(name==='Landscape' || name==='Pavilion')o.castShadow=['Timber','Palm','Weave','Silk','Brass','Canopy'].includes(o.material.name)
     })
   }
 }

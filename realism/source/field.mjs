@@ -32,9 +32,9 @@ function vapour() {
     }`
 }
 
-function sky(scene,center=0) {
+function sky(scene,center=0,sunAxis={value:new THREE.Vector3(-.233,.021,.965).normalize()}) {
   const material=new THREE.ShaderMaterial({
-    side:THREE.BackSide,depthWrite:false,uniforms:{evening:{value:0}},
+    side:THREE.BackSide,depthWrite:false,uniforms:{evening:{value:0},sunAxis},
     vertexShader:`varying vec3 ray;
       void main(){
         vec4 world=modelMatrix*vec4(position,1.);
@@ -42,11 +42,12 @@ function sky(scene,center=0) {
         gl_Position=projectionMatrix*viewMatrix*world;
       }`,
     fragmentShader:`varying vec3 ray;
+      uniform vec3 sunAxis;
       ${vapour()}
       void main(){
         vec3 v=normalize(ray);
         float h=max(0.,v.y);
-        float d=distance(v,normalize(vec3(-.233,.021,.965)));
+        float d=distance(v,sunAxis);
         vec2 p=v.xz*vec2(2.43,3.31)/(h+.079)+vec2(.006,.002)*evening;
         float cloud=clouds(p+noise(p*.77)*.58);
         float edge=smoothstep(.34,.47,cloud)*(1.-smoothstep(.49,.66,cloud));
@@ -74,23 +75,41 @@ function sky(scene,center=0) {
 }
 
 function light(scene,stage,resolution) {
-  const hemi=new THREE.HemisphereLight(0xe1eeff,0xb98f67,stage?.58:.427)
-  const main=new THREE.DirectionalLight(stage?0xffdfbc:0xffddbe,stage?2.52:1.68)
-  const fill=new THREE.DirectionalLight(0xadcdff,stage?.458:.562)
-  const rim=new THREE.DirectionalLight(0xff9853,stage?1.31:1.784)
+  const hemi=new THREE.HemisphereLight(stage?0xe1eeff:0xc4d9ff,stage?0xb98f67:0xa68173,stage?.58:.74)
+  const main=new THREE.DirectionalLight(stage?0xffdfbc:0xffcf99,stage?2.52:3.24)
+  const fill=new THREE.DirectionalLight(0xadcdff,stage?.458:.47)
+  const rim=new THREE.DirectionalLight(0xff9853,stage?1.31:0)
   rim.position.set(2.47,2.7,stage?-4.2:-5.7)
   fill.position.set(4.46,5.9,.76)
   main.castShadow=true
   main.shadow.mapSize.set(resolution,resolution)
-  main.shadow.normalBias=stage?.014:.018
-  main.shadow.bias=stage?-.000057:-.00016
-  main.shadow.radius=stage?4.8:3.85
-  main.shadow.intensity=stage?.93:.80
-  const radius=stage?5.6:10.8
-  Object.assign(main.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.25,far:42})
+  main.shadow.normalBias=stage?.014:.008
+  main.shadow.bias=stage?-.000057:-.000034
+  main.shadow.radius=stage?4.8:2.68
+  main.shadow.intensity=stage?.93:.86
+  const radius=stage?5.6:9.6
+  Object.assign(main.shadow.camera,{left:-radius,right:radius,top:stage?radius:4.8,bottom:stage?-radius:-4.8,near:.25,far:stage?42:78})
   main.shadow.camera.updateProjectionMatrix()
   scene.add(hemi,main,main.target,rim,fill)
-  return z=>{
+  const right=new THREE.Vector3(),up=new THREE.Vector3()
+  return (z,sun=null)=>{
+    if(!stage){
+      hemi.intensity=sun?.74:.427
+      hemi.color.setHex(sun?0xc4d9ff:0xe1eeff)
+      hemi.groundColor.setHex(sun?0xa68173:0xb98f67)
+      main.color.setHex(sun?0xffcf99:0xffddbe)
+    }
+    if(sun){
+      // Stabilise the two light-space coordinates to whole shadow texels.
+      right.set(sun.z,0,-sun.x).normalize()
+      up.crossVectors(sun,right)
+      const at=main.target.position.set(3.2,1.13,z)
+      const snap=(axis,step)=>at.addScaledVector(axis,Math.round(axis.dot(at)/step)*step-axis.dot(at))
+      snap(right,2*radius/resolution)
+      snap(up,radius/resolution)
+      main.position.copy(at).addScaledVector(sun,49)
+      return
+    }
     const x=stage?0:1.64
     main.position.set(x-(stage?5.1:6.38),stage?4.58:5.82,z+(stage?6.13:12.08))
     main.target.position.set(x,.5,z)
@@ -168,9 +187,10 @@ function clearStandards(bank,station) {
 
 export function raceField(scene,landscape,spray,soil,quality) {
   if(!scene?.isScene || !landscape.scene || !spray || !quality?.shadow)throw Error('Missing field elements')
-  const evening=sky(scene,finishLine/2)
   scene.fog=new THREE.FogExp2(0x7588a0,.00695)
   const water=floodedTrack(soil,quality.water)
+  const sun=water.material.uniforms.sunDirection
+  const evening=sky(scene,finishLine/2,sun)
   const track=light(scene,false,quality.shadow)
   clearStandards(landscape.scene.getObjectByName('Start_bank'),0)
   clearStandards(landscape.scene.getObjectByName('Finish_bank'),finishLine)
@@ -183,8 +203,8 @@ export function raceField(scene,landscape,spray,soil,quality) {
   scene.add(landscape.scene,water)
   const breeze=rice(scene,quality.compact)
   const flight=egrets(scene)
-  return (t,teams,z=teams[0].z)=>{
-    track(z)
+  return (t,teams,z=teams[0].z,title=false)=>{
+    track(z,title?null:sun.value)
     lamps(t,z)
     evening(t)
     breeze(t,z)
