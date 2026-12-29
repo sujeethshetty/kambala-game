@@ -38,14 +38,14 @@ function motion(rig,first,mate) {
   const mid=bone('TailMid'),plume=bone('Plume')
   const tieL=bone('Left_tassel'),tieR=bone('Right_tassel')
   if(![head,ribs,tail,left,right,tuft,mid,plume,tieL,tieR].every(j=>j?.isBone))throw Error('Incomplete buffalo rig')
-  return (time,idle)=>{
+  return (time,idle,effort)=>{
     lids(time)
     const t=time+first
     const inhale=2.54*t+.13*Math.sin(.93*t)
     const breath=MathUtils.lerp(Math.sin(4.56*t),Math.sin(inhale)+.17*Math.sin(2*inhale-.3),idle)
     const toss=idle*Math.exp(-14*(t%6.17-2.51)**2)
     ribs.scale.set(1+.029*breath,1,1+.019*breath)
-    head.rotateX((.013+.047*idle)*breath+.074*toss)
+    head.rotateX((.013+.047*idle)*breath+.074*toss+.021*effort)
     head.rotateZ((.009+.044*idle)*Math.sin(1.69*t))
     left.rotateZ(.052*breath+flick(t%3.91-.92)+.18*toss)
     right.rotateZ(-.053*breath-flick(t%4.18-2.32)-.24*toss)
@@ -84,12 +84,14 @@ export function expressions(lead,mate,runner,index) {
   const jaw=runner.getObjectByName('Jaw')
   if(!ribs?.isBone || !jaw?.isBone)throw Error('Runner missing chest or jaw control')
   const closed=jaw.quaternion.clone()
-  return (time,weight,fall,age)=>{
+  return (time,weight,fall,age,effort=0)=>{
     if(runTime)runTime.value=time*weight
-    front(time,1-weight)
-    partner(time,1-weight)
+    front(time,1-weight,effort)
+    partner(time,1-weight,.83*effort)
     lids(time,Math.max(blink(fall-.258),blink(fall-.84)))
-    const lean=.022*(1-weight)*Math.sin(time*3.1+index)
+    // The stroke already drives the torso and the tip's shutter samples.
+    const stroke=MathUtils.smoothstep(age,.035,.20)*(1-MathUtils.smoothstep(age,.39,.61))
+    const lean=.022*(1-weight)*Math.sin(time*3.1+index)+.026*effort*(1-stroke)
     const breath=.018*(1-weight)*Math.sin(2.85*time+index)+.029*weight*Math.sin(4.85*time+index)
     ribs.scale.set(1+breath,1+.21*breath,1+.69*breath)
     const cry=MathUtils.smoothstep(age,.088,.239)*(1-MathUtils.smoothstep(age,.315,.584))

@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises'
 import {test} from 'node:test'
 import {InstancedMesh,ShaderLib,Vector2,Vector3} from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+import {topSpeed} from '../realism/source/heat.mjs'
 import {createAction} from '../realism/source/action.mjs'
 import {expressions} from '../realism/source/expression.mjs'
 import {finishSurfaces} from '../realism/source/surfaces.mjs'
@@ -143,4 +144,78 @@ test('crowd palms stay over the wrists, clap together and release between waves'
       assert.ok(Math.max(...heights)>1.78 && Math.min(...heights)<1.38,'No recovery after cheering')
     }
   }
+})
+
+test('soft patches change the brace at a fixed stride without moving the planted foot',async()=>{
+  const {teamRig}=await import('../realism/source/show.mjs')
+  const asset=await new GLTFLoader().parseAsync(await bytes('Red.glb'),'')
+  const pair=teamRig(asset,0)
+  const chest=pair.runner.getObjectByName('Chest')
+  function sample(cycle){
+    const distance=4.21*(cycle+.081)
+    pair.place(distance,1,-1,-1,0,4.5)
+    const ankle=pair.feet[9].getWorldPosition(new Vector3()).sub(pair.root.position)
+    return {rotation:chest.quaternion.clone(),ankle}
+  }
+  const base=sample(2)
+  const other=Array.from({length:13},(_,i)=>sample(3+i))
+  assert.ok(other.some(x=>x.rotation.angleTo(base.rotation)>.008),'Same brace on every patch')
+  assert.ok(other.every(x=>x.ankle.distanceTo(base.ankle)<.001))
+  assert.deepEqual(sample(2),base,'A replay must return to the same pose')
+})
+
+function runningPose(pair,cycle,speed){
+  const travel=cycle*4.21
+  pair.place(travel,1,-1,-1,0,travel/12,3,speed)
+  const point=name=>pair.root.getObjectByName(name).getWorldPosition(new Vector3()).sub(pair.root.position)
+  const hip=point('Hips'),shoulder=point('Head_2').sub(hip)
+  const grip=point('Loop'),mid=point('Lead0').lerp(grip,.5)
+  return {hip,lean:Math.atan2(shoulder.z,shoulder.y),sag:mid.y-point('Lead4').y,
+    ankle:point('FootR'),gap:point('Lead8').distanceTo(grip),knee:point('ShinR')}
+}
+
+test('mud drag loads the runner and rope without displacing the foot or changing travel',async()=>{
+  const {teamRig}=await import('../realism/source/show.mjs')
+  for(const [index,name] of ['Red','Indigo'].entries()){
+    const asset=await new GLTFLoader().parseAsync(await bytes(name+'.glb'),'')
+    const pair=teamRig(asset,index)
+    // Sample the right-foot plant at phase .12 for each team in the near lane.
+    const plants=Array.from({length:12},(_,i)=>i+4.12-index*.173)
+    const lags=[]
+    for(const cycle of plants){
+      const unloaded=runningPose(pair,cycle,0)
+      const sprint=runningPose(pair,cycle,topSpeed)
+      const lag=unloaded.hip.z-sprint.hip.z
+      lags.push(lag)
+      assert.ok(pair.distance===cycle*4.21 && pair.root.position.z===pair.distance-2.08)
+      assert.ok(sprint.ankle.distanceTo(unloaded.ankle)<.001,'Sliding stance')
+      assert.ok(sprint.gap<.01,'Grip separated from rope')
+      assert.ok(sprint.lean-unloaded.lean>.17,'Torso still upright under load')
+      assert.ok(unloaded.hip.y-sprint.hip.y>.045,'Unloaded knee')
+      assert.ok(lag>.065 && lag<.32,'Runner still bolted to the yoke')
+      if(lag>.16)assert.ok(Math.abs(sprint.sag)<.016,'Slack rope under tension')
+      runningPose(pair,cycle+1,9)
+      assert.deepEqual(runningPose(pair,cycle,topSpeed),sprint,'Seek changed the pose')
+    }
+    assert.ok(Math.max(...lags)-Math.min(...lags)>.07,'No catch and recovery across soft ground')
+    assert.throws(()=>runningPose(pair,8,NaN),RangeError)
+  }
+})
+
+test('the cane speed impulse cannot teleport the runner or the rope hand',async()=>{
+  const {teamRig}=await import('../realism/source/show.mjs')
+  const {startHeat,advanceHeat,drive,cane,hitDelay}=await import('../realism/source/heat.mjs')
+  const asset=await new GLTFLoader().parseAsync(await bytes('Red.glb'),'')
+  const pair=teamRig(asset,0),game=startHeat('red',3)
+  drive(game,true)
+  advanceHeat(game,.31)
+  cane(game)
+  function pose(delta){
+    advanceHeat(game,.31+hitDelay+delta)
+    pair.place(game.red.x,1,game.time-game.swing,-1,0,game.time,3,game.red.speed)
+    return ['Hips','Head_2','Loop'].map(name=>pair.runner.getObjectByName(name).getWorldPosition(new Vector3()))
+  }
+  const before=pose(-.00001),after=pose(.00001)
+  assert.equal(game.hits,1)
+  assert.ok(after.every((p,i)=>p.distanceTo(before[i])<.001),'Body jumped at the speed change')
 })

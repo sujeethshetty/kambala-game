@@ -154,3 +154,16 @@ test('countdown, kicks, result, pause, mute, seek and demo trophy all clear fiel
   audio.close()
   assert.ok(nodes.every(n=>n.disconnected),'Audio graph leaked a node')
 })
+
+test('blue hoof sounds follow the same stagger as the lead buffalo',async t=>{
+  const {audio,s,nodes}=await setup(t)
+  s.game=startHeat('blue')
+  s.game.online=true
+  const hooves=()=>nodes.filter(n=>n.buffer?.duration===.29).length
+  s.game.blue.x=.31
+  audio.update(s,5.98)
+  assert.equal(hooves(),0,'Red rear hoof played in the blue lane')
+  s.game.blue.x=1.22
+  audio.update(s,6)
+  assert.equal(hooves(),1,'Missed the blue foreleg at its plant')
+})

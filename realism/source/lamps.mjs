@@ -278,7 +278,7 @@ function festivalLamps(scene,anchors,compact,wicks) {
 export function lampLight(scene,model,water,compact=false) {
   if(!scene?.isScene||!model?.isObject3D)throw TypeError('Missing lamp scene')
   const anchors=stands(model)
-  if(anchors.length!==(water?66:8))throw Error('Check lamp layout '+anchors.length)
+  if(anchors.length!==(water?58:8))throw Error('Check lamp layout '+anchors.length)
   removeCastings(model,anchors)
   const wicks=oilFlames(anchors,compact,Boolean(water))
   const landmarks=water?festivalLamps(scene,anchors,compact,wicks):null

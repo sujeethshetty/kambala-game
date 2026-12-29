@@ -1,10 +1,13 @@
 // Times are in seconds, distances in metres. The snap is the only scoring event.
 export const hitDelay=.32
 export const recovery=.64
-export const finishLine=360
+export const finishLine=300
+// Scale every velocity and impulse together to preserve input timing and heat duration.
+export const paceScale=finishLine/360
+export const topSpeed=13.5*paceScale
 const windowLength=2.6
-const basePace=8.38
-const drivenPace=9.56
+const basePace=8.38*paceScale
+const drivenPace=9.56*paceScale
 
 // Cue both the arm and the impulse from the same performance, with a late sprint.
 const rivalStrokes=Object.freeze([
@@ -13,9 +16,9 @@ const rivalStrokes=Object.freeze([
 ])
 
 function opposition(round) {
-  if(round===1)return {tempo:1.09,pace:9.35,push:2.45,limit:12.45}
-  if(round===2)return {tempo:1.03,pace:9.46,push:2.9,limit:13.16}
-  if(round===3)return {tempo:1,pace:9.78,push:3.55,limit:13.5}
+  if(round===1)return {tempo:1.09,pace:9.35*paceScale,push:2.45*paceScale,limit:12.45*paceScale}
+  if(round===2)return {tempo:1.03,pace:9.46*paceScale,push:2.9*paceScale,limit:13.16*paceScale}
+  if(round===3)return {tempo:1,pace:9.78*paceScale,push:3.55*paceScale,limit:topSpeed}
   throw RangeError('Choose round 1, 2 or 3')
 }
 
@@ -58,7 +61,7 @@ export function cane(g) {
   return true
 }
 
-function boost(team,push=3.55,limit=13.5) {
+function boost(team,push=3.55*paceScale,limit=topSpeed) {
   team.speed=Math.min(limit,team.speed+push)
 }
 

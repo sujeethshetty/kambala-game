@@ -60,7 +60,7 @@ function mobileMeshes(scene,stage=false) {
   assert.equal(water.material.uniforms.soles.value.length,20,'Do not skip mobile foot impacts')
   assert.ok(scene.getObjectByName('Lowland rice').geometry.index.count/3<60000)
   const flames=scene.getObjectByName('Oil flames')
-  assert.ok(flames.count===66*16 && flames.geometry.index.count/3<=72,'Check compact oil lights')
+  assert.ok(flames.count===58*16 && flames.geometry.index.count/3<=72,'Check compact oil lights')
   const skin=scene.getObjectByName('Red_runner_skin_5').material
   assert.ok(skin.normalMap.image.width===1024 && skin.map.image.width===2048,'Keep facial texture detail')
 }

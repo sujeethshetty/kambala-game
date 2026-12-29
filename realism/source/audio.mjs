@@ -1,7 +1,7 @@
 import {hitDelay,championshipWin} from './heat.mjs'
 import {finished} from './controls.mjs'
 import {fieldSound} from './ambience.mjs'
-import {demoStroke,finishHold,previewDistance,raceTime} from './show.mjs'
+import {demoStroke,finishHold,previewDistance,raceTime,stridePhase} from './show.mjs'
 
 // Short transients on top of the festival score. Keep their timing on the action clock.
 function effect(ctx,name) {
@@ -42,12 +42,13 @@ function hoof(ctx,index) {
   return clip
 }
 
-function footfalls(from,to,emit) {
+function footfalls(from,to,team,emit) {
   if(to<=from || to-from>2)return
   // Same four contact phases and stride length as the lead buffalo in buffalo_rig.py.
+  const begin=stridePhase(from,team),end=stridePhase(to,team)
   const contacts=[.062,.46,.589,.944]
   contacts.forEach((phase,i)=>{
-    if(Math.floor(to/4.21-phase)>Math.floor(from/4.21-phase))emit('hoof'+i)
+    if(Math.floor(end-phase)>Math.floor(begin-phase))emit('hoof'+i)
   })
 }
 
@@ -169,7 +170,7 @@ function raceSounds(s,previous,priorMode,audio,sources,distance) {
   }
   const metres=s.mode==='demo'?previewDistance(s.time):s.game[s.game.team].x
   audio.field?.update(s,metres)
-  footfalls(distance,metres,emit)
+  footfalls(distance,metres,s.mode==='demo'?'red':s.game.team,emit)
   return metres
 }
 

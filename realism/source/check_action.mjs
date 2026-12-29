@@ -153,6 +153,8 @@ function fall(team) {
     assert.ok(heel.y>-.002,'Kick goes into the ground')
   }
   for(const x of [19,20,21,22,23]) {
+    team.place(x,1)
+    const runningHead=bone('Head_2')
     team.place(x,1,hitDelay+.3,.3)
     const impact=hoof.localToWorld(new Vector3(0,.18,0))
     const chest=bone('Chest')
@@ -171,8 +173,11 @@ function fall(team) {
     team.place(x+6,1,hitDelay+1.8,1.8)
     assert.ok(bone('Head_2').y-landed>.063,'No recovery after landing')
     team.place(x,1)
-    assert.ok(bone('Head_2').y>1.2 && bone('Loop').distanceTo(at(rope))<.01,'Broken restart')
+    assert.ok(bone('Head_2').distanceTo(runningHead)<.001,'Fall changed the running posture')
+    assert.ok(bone('Loop').distanceTo(at(rope))<.01,'Broken grip after restart')
   }
+  team.place(0,0)
+  assert.ok(bone('Head_2').y>1.49,'Runner still crouching on the starting line')
 }
 
 for (const [i,name] of ['Red','Indigo'].entries()) {

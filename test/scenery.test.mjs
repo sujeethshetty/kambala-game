@@ -84,3 +84,12 @@ for(const compact of [false,true])test('open paddy and award architecture on '+(
   assert.ok(award.getObjectByName('Flower chains')?.count>170,'No hand tied flowers along the canopy')
   assert.ok(award.getObjectByName('Leaf festoons')?.isInstancedMesh)
 })
+
+test('the finish bank and the last spectator seats follow the race distance',async()=>{
+  const {scene}=await load('Landscape.glb')
+  const end=scene.getObjectByName('Finish_bank')
+  assert.ok(Math.abs(end.position.z+140-finishLine)<.001)
+  const seats=await load('Seats.json')
+  const farthest=Math.max(...seats.map(seat=>-seat[2]))
+  assert.ok(farthest>finishLine && farthest<finishLine+10)
+})

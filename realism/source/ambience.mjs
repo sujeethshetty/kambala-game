@@ -1,4 +1,5 @@
-import {countdownTime} from './show.mjs'
+import {countdownTime,stridePhase} from './show.mjs'
+import {topSpeed,paceScale} from './heat.mjs'
 
 // Resonant bands in turbulent air, splashing water and the two groups of voices.
 // One seeded clip per texture, reused at slightly different offsets and speeds.
@@ -81,12 +82,12 @@ function mix(voices,s,metres,speed){
   const [left,right,water,lead,mate]=voices
   const demo=s.mode==='demo'
   const axis=s.view==='Chase'?-1:s.view==='Head-on'?1:s.view==='Trackside'?0:.48
-  const effort=Math.min(1,speed/13.5)
+  const effort=Math.min(1,speed/topSpeed)
   const level=effort*Math.min(1,Math.max(0,s.time-.6))*(s.rate<1?.63:1)
   // Bank positions in metres match the raised stands in stands.mjs.
-  cheer(left,[8,66,102,181,226,287,352],metres-2.08,-axis,level)
-  cheer(right,[19,46,148,204,245,265,324,354],metres-2.08,axis,level)
-  const stride=metres*2*Math.PI/4.21
+  cheer(left,[8,66,102,164,201,236,273,292],metres-2.08,-axis,level)
+  cheer(right,[19,46,84,122,148,186,220,254,294],metres-2.08,axis,level)
+  const stride=stridePhase(metres,demo?'red':s.game.team)*2*Math.PI
   const rush=Math.sin(2*stride)
   water.mix(level*(s.view==='Hooves'?.082:.051)*(1+.14*rush),.18*axis+.11*rush)
   // Match each rib cage's contraction in expression.mjs, with a step accent.
@@ -118,7 +119,7 @@ export function fieldSound(output){
   }
   function update(s,metres){
     if(!s?.game || !Number.isFinite(metres))throw Error('Invalid sound position')
-    const speed=s.mode==='demo'?12*Math.min(1,metres/4):s.game[s.game.team].speed
+    const speed=s.mode==='demo'?12*paceScale*Math.min(1,metres/4):s.game[s.game.team].speed
     if(disabled||!(speed>0)||s.time<.6)return stop()
     try{
       if(!voices.length){

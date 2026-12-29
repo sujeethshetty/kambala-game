@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises'
 import {Vector3, Box3, Matrix4, Raycaster, ACESFilmicToneMapping, PCFShadowMap, ShaderLib} from 'three'
 import {photography} from './photography.mjs'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
-import {advanceHeat,cane,drive,startHeat,finishLine,newRace,raceInput,advanceRace} from './heat.mjs'
+import {advanceHeat,cane,drive,startHeat,finishLine,topSpeed,newRace,raceInput,advanceRace} from './heat.mjs'
 import {session} from './controls.mjs'
 import {raceFrame} from './online.mjs'
 import {createShow, length, raceTime, cameraNames} from './show.mjs'
@@ -223,6 +223,49 @@ function testFall() {
   assert.ok(impact.value.z<0,'Old impact at restart')
 }
 
+function teamPose(game,colour){
+  const {scene}=live(game,0,'Chase')
+  const name=colour==='red'?'Red':'Indigo'
+  const team=scene.getObjectByName(name+'_runner').parent
+  const joints=['Hips','Head_2','Loop','Lead8','Cane4','Beam']
+  const pose=joints.map(key=>team.getObjectByName(key).getWorldPosition(new Vector3()).sub(team.position))
+  const soles=scene.getObjectByName('Flooded lanes').material.uniforms.soles.value
+  const offset=game.team===colour?0:10
+  for(const v of soles.slice(offset,offset+10))pose.push(new Vector3(v.x,v.y,v.z).sub(team.position))
+  return pose
+}
+
+function testFriendStrides(){
+  const heat=newRace()
+  raceInput(heat,'blue','drive')
+  advanceRace(heat,1.4)
+  raceInput(heat,'red','strike')
+  const state={heat,start:1000,score:{red:0,blue:0},ready:{}}
+  const original=structuredClone(state)
+  for(const now of [2630,2840,3250]){
+    const a=session(),b=session()
+    raceFrame(a,state,'red',now)
+    raceFrame(b,state,'blue',now)
+    for(const colour of ['red','blue']){
+      const first=teamPose(a.game,colour),second=teamPose(b.game,colour)
+      assert.ok(first.every((p,i)=>p.distanceTo(second[i])<.0001),colour+' stride changed with the viewer')
+    }
+  }
+  assert.deepEqual(state,original,'Rendering changed the online heat')
+}
+
+function testLaneSpeed(game){
+  for(const colour of ['red','blue']){
+    const other=colour==='blue'?'red':'blue'
+    const slow=teamPose(game,colour),peer=teamPose(game,other)
+    const fast={...game,[colour]:{...game[colour],speed:topSpeed}}
+    const loaded=teamPose(fast,colour)
+    assert.ok(slow[0].z-loaded[0].z>.04,colour+' runner ignored its own speed')
+    assert.ok(slow.slice(6,14).every((p,i)=>p.distanceTo(loaded[i+6])<.0001),'Hooves slipped at the same distance')
+    assert.deepEqual(teamPose(fast,other),peer,'One team’s speed affected the other')
+  }
+}
+
 function testFriendFall() {
   const heat=newRace()
   for(const time of [0,.7,1.4,2.1]){
@@ -405,7 +448,7 @@ function testCourse() {
   }
   const banks=spans.map(name=>field.getObjectByName(name))
   const ray=new Raycaster(new Vector3(),new Vector3(0,-1,0),0,2.2)
-  for(const edge of [0,14.68,124.68,140,234.68,344.68,finishLine+9]) {
+  for(const edge of [0,41.68,121.68,201.68,281.68,finishLine,finishLine+9]) {
     for(const dx of [-.03,.03]) {
       ray.ray.origin.set(dx>0?6.4:0,2,edge+dx)
       const hit=ray.intersectObjects(banks)[0]
@@ -715,7 +758,7 @@ function testBankLamps() {
   const {scene}=live(g)
   const lights=scene.children.filter(o=>o.isPointLight)
   assert.equal(lights.length,4,'Keep lighting near the two teams within budget')
-  const clock=flames(scene,66)
+  const clock=flames(scene,58)
   const water=scene.getObjectByName('Flooded lanes')
   assert.ok(water.material.uniforms.bankLamps?.value.isDataTexture,'Missing light on water')
   assert.equal(clock.value,0)
@@ -868,6 +911,15 @@ for(const team of ['blue','red']){
   for(const aspect of [16/9,4/3,9/16])testStartLamp(team,aspect)
 }
 testCane()
+testFriendStrides()
+for(const player of ['red','blue']){
+  const game=startHeat(player)
+  advanceHeat(game,1.9)
+  testLaneSpeed(game)
+  const s=session()
+  raceFrame(s,{heat:newRace(),start:0,score:{red:0,blue:0},ready:{}},player,1900)
+  testLaneSpeed(s.game)
+}
 testFinish()
 for(const team of ['red','blue']){
   testRoundFinish(team,1)

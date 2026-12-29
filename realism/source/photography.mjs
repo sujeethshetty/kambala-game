@@ -1,4 +1,5 @@
 import {ACESFilmicToneMapping,PCFShadowMap,Vector2,Matrix4} from 'three'
+import {finishLine} from './heat.mjs'
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js'
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js'
 
@@ -35,7 +36,7 @@ function lensMotion(){
     vec3 moveEdges(vec3 p,vec3 color){
       vec3 world=(toWorld*vec4(p,1.)).xyz;
       float lateral=abs(world.x-3.2);
-      bool track=lateral<6.12 && world.z> -8. && world.z<373.;
+      bool track=lateral<6.12 && world.z> -8. && world.z<${finishLine+13}.;
       if(track && (lateral>.27 || world.y>.63))return color;
       vec2 pixel=1./vec2(textureSize(tDiffuse,0));
       vec2 off=coord-.5;

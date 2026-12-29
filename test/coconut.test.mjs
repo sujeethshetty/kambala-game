@@ -52,14 +52,14 @@ for(const compact of [false,true])test('Coconut landmarks, animation and budget 
   assert.equal(palm('Middle_bank').geometry,palm('Return_bank').geometry)
   const hut=landscape.getObjectByName('Thatched roof')?.geometry
   assert.ok(hut?.index.count>3000)
-  assert.ok(hut.attributes.position.count<15000,'Removed crown vertices still uploaded with the roof')
+  assert.equal(hut.attributes.position.count,new Set(hut.index.array).size,'Unused crown vertices in the roof buffer')
   assert.ok(hut.boundingBox.max.y<3.1)
   const leaves=landscape.children.filter(m=>m.isInstancedMesh)
   assert.equal(leaves.length,2)
   travel(-2)
   const initialCount=leaves[0].count
   const locations=poses(leaves)
-  assert.equal(new Set(locations).size,23,'The original number of palms changed')
+  assert.equal(new Set(locations).size,19,'Check palm positions along the banks')
   assert.ok(initialCount>=7,'Missing home detail')
   assert.ok(countTriangles(leaves)<(compact?123000:226000))
   const {flex,color}=leaves[0].geometry.attributes

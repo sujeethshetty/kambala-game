@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import {finishLine} from './heat.mjs'
 
 function seed(n){
   const a=Math.sin(n*582.521+402.31)*13945.7
@@ -162,6 +163,7 @@ export function railFlowers(scene){
   for(let n=0;n<12;n++){
     const side=n%2?1:-1
     const start=13.6+spacing*(12*n+Math.round(3*seed(n)))
+    if(start+spacing>finishLine-6)break
     strand(flowers,leaves,side,start,n)
     for(const z of [start,start+spacing]){
       const position=new THREE.Vector3(3.2+side*6.969,.704,z)

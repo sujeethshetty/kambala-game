@@ -188,3 +188,73 @@ test('middle rice overlaps the planted edge and tapers into the distant field',(
     assert.equal(patch.instanceMatrix.version,version,'The crops must stay in place')
   }
 })
+
+test('runner impressions stay on the clay in both lanes and stop at a fall',()=>{
+  const {water}=shore()
+  const marks={Red:[],Indigo:[]}
+  for(const key of Object.keys(marks))marks[key]=Array.from({length:10},(_,i)=>[-.5,2.53,i===8?.5:0,.68])
+  const frame=(distance,fall=-1)=>{
+    const red=team(0,distance)
+    red.fall=fall
+    disturb(water,[red,team(1,distance)],distance/11,marks)
+  }
+  frame(19)
+  const steps=water.material.uniforms.stepTrail.value
+  assert.equal(steps.length,4)
+  const before=steps.map(p=>p.clone())
+  assert.equal(steps[0].x,-.5)
+  assert.equal(steps[2].x,5.9)
+  assert.ok(Math.abs(steps[0].y-steps[1].y-4.21/2)<1e-6)
+  frame(20)
+  assert.ok(steps.every((p,i)=>Math.abs(p.y-before[i].y)<1e-6 && p.z>before[i].z))
+  frame(21,.24)
+  assert.ok(steps[0].w===0 && steps[2].w>0)
+  frame(0)
+  assert.equal(water.material.uniforms.churn.value.x,0)
+  frame(19)
+  assert.deepEqual(steps,before)
+  assert.match(water.material.fragmentShader,/impression/)
+})
+
+test('the second spray sheet waits for the foot to pull clear of the water',async()=>{
+  const {sprayMesh}=await import('../realism/source/spray.mjs')
+  const {water}=shore(),u=water.material.uniforms
+  const marks=Array.from({length:10},()=>[.6,0,.7,1])
+  const {mesh,draw}=sprayMesh({Red:marks,Indigo:marks},u.normalSampler.value,u)
+  const sheet=mesh.geometry.attributes.position
+  const tip=294+6*42+20
+  function step(t,y){
+    u.soles.value.forEach(v=>v.set(.7,.35,0,0))
+    u.soles.value[0].set(.72,y,-1,1)
+    draw(t,team(0,11*t))
+    return sheet.getY(tip)
+  }
+  step(0,.13)
+  step(.016,.054)
+  assert.equal(step(.093,.031),0,'Spray started before the hoof lifted')
+  assert.ok(step(.118,.108)>.085,'No resistance on extraction')
+  const z=sheet.getZ(tip)+11*.118
+  step(.184,.32)
+  assert.ok(sheet.getZ(tip)+11*.184<z-.04,'Push-off should throw clay backward')
+})
+
+test('a slow plant can still throw a fresh sheet of mud on release',async()=>{
+  const {sprayMesh}=await import('../realism/source/spray.mjs')
+  const {water}=shore(),uniforms=water.material.uniforms
+  const marks=Array.from({length:10},()=>[.6,0,.7,1])
+  const {mesh,draw}=sprayMesh({Red:marks,Indigo:marks},uniforms.normalSampler.value,uniforms,true)
+  const frame=(t,y)=>{
+    uniforms.soles.value.forEach(v=>v.set(.7,.35,0,0))
+    uniforms.soles.value[2].set(.72,y,-1,1)
+    draw(t,{...team(0,4*t),speed:4,resistance:.75})
+  }
+  frame(0,.12)
+  frame(.02,.053)
+  frame(.19,.035)
+  frame(.26,.031)
+  frame(.29,.12)
+  frame(.36,.32)
+  const jet=mesh.material[0].uniforms
+  assert.ok(jet.releaseStrength?.value[2]>.88)
+  assert.ok(jet.filmStrength.value[2]<.4)
+})

@@ -160,7 +160,7 @@ function partition(mesh,matrices,start,end){
 // Frustum-cull the two distant banks independently when the camera reverses.
 // Upload a new partition only when a fixture enters or leaves the close view.
 export function bankLamps(scene,stands,compact){
-  if(!scene?.isScene||stands?.length!==66)throw Error('Missing field fixtures')
+  if(!scene?.isScene||stands?.length!==58)throw Error('Missing field fixtures')
   const sorted=stands.slice().sort((a,b)=>a.center.z-b.center.z)
   const near=turnedLamps(sorted,compact)
   const front=turnedLamps(sorted,compact,'distant')

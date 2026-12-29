@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {session,outcome,finished} from '../realism/source/controls.mjs'
-import {advanceRace,newRace,raceInput,championshipWin} from '../realism/source/heat.mjs'
+import {advanceRace,newRace,raceInput,championshipWin,finishLine,startHeat,advanceHeat,drive,cane} from '../realism/source/heat.mjs'
 import {raceFrame,inviteLink} from '../realism/source/online.mjs'
 
 test('invites contain only the six-character public code',()=>{
@@ -70,7 +70,7 @@ test('the online entry is separate from the solo buttons and joins require a con
   assert.ok(page.includes('Play a friend') && page.includes('3 rounds'))
 })
 
-test('a kick never shows a completed 360 metre finish on either screen',()=>{
+test('a kick never shows a completed finish on either screen',()=>{
   const heat=newRace()
   for(let n=0;n<4;n++){
     advanceRace(heat,n*.7)
@@ -82,6 +82,28 @@ test('a kick never shows a completed 360 metre finish on either screen',()=>{
     raceFrame(s,{start:1000,heat,score:{red:0,blue:1},ready:{}},team,4100)
     assert.equal(s.game.winner,'blue')
     assert.equal(s.game.photoFinish,false)
-    assert.equal(s.game[team].x<360,true)
+    assert.equal(s.game[team].x<finishLine,true)
+  }
+})
+
+test('the 300 m course keeps race duration and strike timing in solo and multiplayer',()=>{
+  assert.equal(finishLine,300)
+  const solo=startHeat('red',3),match=newRace()
+  drive(solo,true)
+  raceInput(match,'red','drive')
+  for(let i=0;i<28;i++){
+    const time=.31+1.07*i
+    advanceHeat(solo,time)
+    advanceRace(match,time)
+    assert.ok(cane(solo))
+    raceInput(match,'red','strike')
+  }
+  advanceHeat(solo,35)
+  advanceRace(match,35)
+  for(const heat of [solo,match]){
+    assert.equal(heat.winner,'red')
+    assert.equal(heat.red.x,finishLine)
+    assert.ok(Math.abs(heat.time-29.7050181127)<1e-7)
+    assert.ok(heat.red.speed<=11.25)
   }
 })

@@ -68,13 +68,32 @@ function contacts() {
     }`
 }
 
+// The wet bed darkens under load. The scuffed edges outlast the depression.
+function impressions(){
+  return `uniform vec4 stepTrail[4];
+    vec2 impression(vec2 v,float age,bool foot,vec2 chop){
+      if(age>1.14 || abs(v.x)>.22 || abs(v.y)>.54)return vec2(0.);
+      vec2 q=v+.035*chop;
+      float fill=1.-smoothstep(.13,1.14,age);
+      float load=smoothstep(.005,.056,age)*fill;
+      float push=smoothstep(.041,.117,age);
+      q.y+=push*.058;
+      if(!foot)q.x=abs(q.x)-.052;
+      vec2 size=vec2(foot?.081:.064,(foot?.153:.137)+.078*push);
+      float radius=length(q/size);
+      float printDepth=load*(1.-smoothstep(.44,1.26,radius));
+      float lip=load*(1.-smoothstep(.02,.43,abs(radius-1.13)));
+      return vec2(printDepth*fill,lip);
+    }`
+}
+
 // The same hoof hits as the spray sheets, repeated at the measured stride.
 // Only the nearest stride on this side of the yoke can reach the fragment.
 function wakeRings() {
   return `uniform vec4 hoofTrail[16];
     uniform vec4 landings[16];
-    vec2 wakeRings(vec2 p,vec2 chop){
-      vec2 tilt=vec2(0.);
+    vec4 wakeRings(vec2 p,vec2 chop){
+      vec2 tilt=vec2(0.),clay=vec2(0.);
       for(int j=0;j<2;j++){
         vec2 d=p-pairs[j].xy;
         if(churn[j]<.01 || abs(d.x)>2.63 || d.y>1.4 || d.y< -26.)continue;
@@ -88,13 +107,19 @@ function wakeRings() {
           }
         }
         int first=8*j+(d.x<0.?0:4);
-        for(int k=0;k<4;k++){
-          vec4 hit=hoofTrail[first+k];
+        for(int k=0;k<6;k++){
+          bool foot=k>=4;
+          if(foot && (d.x>0. || d.x< -1.21 || d.y> -2.))break;
+          vec4 hit;
+          if(foot)hit=stepTrail[2*j+k-4];
+          else hit=hoofTrail[first+k];
+          if(hit.w<=0.)continue;
           float stride=floor((p.y-hit.y)/4.21+.5);
           float z=hit.y+4.21*stride;
           float age=(hit.z-z)*hit.w;
           if(stride<0. || age<0. || age>2.)continue;
           vec2 v=p-vec2(hit.x,z);
+          clay=max(clay,impression(v,age-(foot?.031:.026)*4.21*hit.w,foot,chop));
           float range=length(v);
           float wave=range-.087-.61*age+.039*chop.x;
           float band=exp(-48.*wave*wave)*sin(38.*wave);
@@ -102,7 +127,7 @@ function wakeRings() {
           tilt+=v/max(range,.015)*(.127*band*fade*churn[j])*(.75+.61*chop.y);
         }
       }
-      return tilt;
+      return vec4(tilt,clay);
     }`
 }
 
@@ -174,8 +199,8 @@ function surface() {
       vec2 broken=texture2D(normalSampler,p*vec2(.81,.766)+time*vec2(.064,.097)).xy-.5;
       vec3 wave=landingWave(p,broken);
       vec2 slope=gust*.105+ripple*.071+touch.xy+turbulence*(broken*.715+ripple*.39)+wave.xy;
-      vec2 trail=wakeRings(p,broken+gust*.5);
-      slope+=trail;
+      vec4 trail=wakeRings(p,broken+gust*.5);
+      slope+=trail.xy+broken*.29*trail.w;
       turbulence=min(1.2,turbulence+wave.z);
       vec3 n=normalize(vec3(slope.x,1.,slope.y));
       vec3 view=eye-worldPosition.xyz;
@@ -183,7 +208,7 @@ function surface() {
       view/=range;
       float facing=clamp(dot(n,view),0.,1.);
       float fresnel=.082+.76*pow(1.-facing,3.63);
-      fresnel*=1.-turbulence*.346;
+      fresnel*=(1.-turbulence*.346)*(1.-.77*trail.z);
       vec2 uv=mirrorCoord.xy/mirrorCoord.w+slope*(.022+.29/range);
       vec3 reflected=texture2D(mirrorSampler,clamp(uv,.001,.999)).rgb;
       // Only the surface waves move. All three strata of silt stay put.
@@ -204,7 +229,9 @@ function surface() {
       scatter*=1.+.69*turbulence;
       float froth=smoothstep(.198,.46,broken.x+gust.y*.296)*turbulence;
       scatter+=vec3(.458,.295,.177)*froth;
-      scatter+=vec3(.089,.062,.035)*smoothstep(.013,.051,length(trail))*(.61+broken.y);
+      scatter+=vec3(.089,.062,.035)*smoothstep(.013,.051,length(trail.xy))*(.61+broken.y);
+      scatter*=1.-.79*trail.z;
+      scatter+=vec3(.134,.067,.023)*trail.w*(.58+grain);
       float shadow=getShadowMask();
       scatter+=vec3(.043,.022,.008)*caustic(p,n,turbulence)*shadow;
       vec3 ray=reflect(-sunDirection,n);
@@ -234,11 +261,12 @@ export function floodedTrack(soil,width=1280) {
   mat.uniforms.impact={value:new THREE.Vector3(0,0,-1)}
   mat.uniforms.soles={value:Array.from({length:20},()=>new THREE.Vector4())}
   mat.uniforms.landings={value:Array.from({length:16},()=>new THREE.Vector4(0,0,0,0))}
+  mat.uniforms.stepTrail={value:Array.from({length:4},()=>new THREE.Vector4())}
   mat.uniforms.hoofTrail={value:Array.from({length:16},()=>new THREE.Vector4())}
   mat.uniforms.pairs={value:[new THREE.Vector4(),new THREE.Vector4()]}
   const start=mat.fragmentShader.indexOf('void main()')
   if(start<0)throw Error('Unrecognised reflection shader')
-  mat.fragmentShader=mat.fragmentShader.slice(0,start)+contacts()+wakeRings()+landing()+lightOnWater()+caustics()+surface()
+  mat.fragmentShader=mat.fragmentShader.slice(0,start)+contacts()+impressions()+wakeRings()+landing()+lightOnWater()+caustics()+surface()
   water.rotation.x=-Math.PI/2
   water.name='Flooded lanes'
   water.position.set(3.2,.071,finishLine/2+2)
@@ -267,10 +295,13 @@ export function disturb(water,teams,time,marks) {
     team.root.userData.mudLoad.value=1-Math.exp(-team.distance/48)
     const center=team.runner.matrixWorld.elements
     uniforms.pairs.value[lane].set(team.x,team.z,center[12],center[14])
-    for(let i=0;i<8;i++){
+    for(let i=0;i<10;i++){
       const [x,y,phase]=marks[team.prefix][i]
       const start=team.z-y+(phase-team.phase)*4.21
-      uniforms.hoofTrail.value[lane*8+i].set(team.x+x,start,team.z-y+.026*4.21,1/Math.max(1,team.speed))
+      const hoof=i<8
+      const mark=hoof?uniforms.hoofTrail.value[lane*8+i]:uniforms.stepTrail.value[lane*2+i-8]
+      const stopped=!hoof && team.fall>=0
+      mark.set(team.x+x,start,team.z-y+(hoof?.026:.031)*4.21,stopped?0:1/Math.max(1,team.speed))
     }
     team.feet.forEach((foot,i)=>{
       point.set(0,i<8?.15:.069,0).applyMatrix4(foot.matrixWorld)

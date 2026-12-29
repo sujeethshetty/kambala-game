@@ -229,8 +229,9 @@ function clusters(scene,people,r) {
   const poles={geometry:new THREE.CylinderGeometry(.035,.051,3.34,10),
     material:new THREE.MeshStandardMaterial({color:0x75441b,roughness:.76})}
   const data={position:[],index:[],color:[],uv:[]}
-  const sites=[[-1,8,7],[1,19,9],[1,46,7],[-1,66,6],[-1,102,9],[1,148,8],
-    [-1,181,7],[1,204,8],[-1,226,9],[1,245,6],[1,265,9],[-1,287,6],[1,324,8],[-1,352,7],[1,354,6]]
+  const sites=[[-1,8,7],[1,19,9],[1,46,7],[-1,66,6],[1,84,7],[-1,102,9],[1,122,6],
+    [1,148,8],[-1,164,7],[1,186,8],[-1,201,6],[1,220,7],[-1,236,7],[1,254,8],
+    [-1,273,7],[-1,292,7],[1,294,6]]
   for(const [i,[side,z,len]] of sites.entries()){
     earth(data,side,z,len)
     if(i%3!==0 || i===0)awning(group,side,z,len,cloth,poles)

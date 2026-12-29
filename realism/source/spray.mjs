@@ -20,10 +20,11 @@ function film(normals,noise,water) {
   return new THREE.ShaderMaterial({
     side:THREE.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,
     uniforms:{sunAxis:water?.sunDirection??{value:new THREE.Vector3(-.23,.08,.97)},
-      clayTint:water?.waterColor??{value:new THREE.Color(0x775031)},ripples:{value:normals},fine:{value:noise},filmStrength:{value:new Float32Array(40)}},
+      clayTint:water?.waterColor??{value:new THREE.Color(0x775031)},ripples:{value:normals},fine:{value:noise},filmStrength:{value:new Float32Array(40)},
+      releaseStrength:{value:new Float32Array(40)}},
     vertexShader:`varying vec2 sheet; varying vec3 eye,surface;
-      uniform float filmStrength[40];
-      varying float density;
+      uniform float filmStrength[40],releaseStrength[40];
+      varying float density,release;
       void main(){
         sheet=uv;
         vec4 p=modelViewMatrix*vec4(position,1.);
@@ -31,14 +32,17 @@ function film(normals,noise,water) {
         surface=normalMatrix*normal;
         float near=projectionMatrix[3][2]/(projectionMatrix[2][2]-1.);
         float reach=smoothstep(0.,.67,-p.z-near);
-        density=reach*filmStrength[gl_VertexID/588]*smoothstep(.047,.112,position.y);
+        int slot=gl_VertexID/588;
+        release=step(294.,float(gl_VertexID%588));
+        float opacity=mix(filmStrength[slot],releaseStrength[slot],release);
+        density=reach*opacity*smoothstep(.047,.112,position.y);
         gl_Position=projectionMatrix*p;
       }`,
     fragmentShader:`varying vec2 sheet; varying vec3 eye,surface;
       uniform sampler2D ripples;
       uniform vec3 sunAxis,clayTint;
       uniform highp sampler3D fine;
-      varying float density;
+      varying float density,release;
       void main(){
         vec3 patchUV=vec3(sheet,density);
         float grain=texture(fine,patchUV*vec3(2.83,1.63,.15)).r;
@@ -63,7 +67,10 @@ function film(normals,noise,water) {
         vec3 tint=clayTint*(.65+.66*thin+.54*foam);
         tint+=vec3(.116,.099,.098)*grazing+vec3(1.,.52,.21)*(.89*glint+back*(.085*thin+.26*rim));
         float tearOut=1.-smoothstep(.16,.68,thin*(.42*grain+.32*vein+.49*tear));
-        float alpha=density*trim*edge*(.66+.21*grazing+.12*rim)*tearOut;
+        // Sediment stays thick at the base and breaks into bright flecks at the lip.
+        tint=mix(tint,clayTint*vec3(.46,.37,.31),release*(1.-thin)*.72);
+        tint+=release*vec3(.31,.17,.06)*thin*(.33+foam+rim);
+        float alpha=density*trim*edge*(.66+.21*grazing+.12*rim+.19*release)*tearOut;
         gl_FragColor=vec4(tint,alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -132,7 +139,7 @@ function droplets(name,clay) {
 }
 
 // Two perforated fans per strike and three concentric rows for the wake.
-// Four cycles cover the longest flight at the 13.5 m/s speed limit.
+// Four cycles cover the longest flight at racing speed.
 function geometry() {
   const geo=new THREE.BufferGeometry()
   const n=40*(588+102),indices=[]
@@ -163,7 +170,7 @@ function geometry() {
 function burst(random,low) {
   const drops=Array.from({length:270},(_,i)=>{
     const clay=i<8,lift=random()<.41
-    return {clay,delay:(lift?.051:.001)+random()*(lift?.05:.033),
+    return {clay,lift,delay:.001+random()*(lift?.035:.033),
       vx:(random()<.81?1:-1)*(.26+3.08*random()),vz:lift?-3.29+2.87*random():.31+6.94*random(),
       vy:1.63+(clay?2.21:3.96)*random(),size:clay?.006+.022*random()**2:.002+.007*random(),
       tint:.54+.79*random()**2}
@@ -176,16 +183,16 @@ function burst(random,low) {
     return {x:Math.cos(angle)*spread,z:-Math.sin(angle)*spread,vy:crest*(i>=42?3.58:2.94)}
   })
   if(low)drops.length=124
-  return {drops,fans,born:-2,scale:0,x:0,z:0,age:0,origin:0,push:0}
+  return {drops,fans,born:-2,scale:0,x:0,z:0,age:0,origin:0,push:0,release:0,drag:1}
 }
 
 function plume(hit,clouds,pose,tint) {
   const side=Math.sign(hit.x)
   for(let j=26;j<54;j++){
     const d=hit.drops[j]
-    const t=hit.age-d.delay
+    const t=hit.age-d.delay-(d.lift?hit.release:0)
     if(t<=0 || t>.78)continue
-    const lift=.53*d.vy*hit.scale
+    const lift=.53*d.vy*hit.scale*(d.lift?hit.drag:1)
     const h=t*(lift-4.905*t)
     const drift=hit.scale*(-Math.expm1(-1.82*t))/1.82
     const x=hit.x+side*d.vx*drift
@@ -194,7 +201,7 @@ function plume(hit,clouds,pose,tint) {
     pose.makeScale(1.36*r,.87*r,1.62*r)
     pose.elements[4]=side*.16*d.vx*r
     pose.elements[6]=.132*d.vz*r
-    pose.setPosition(x,.071+h,hit.z+d.vz*drift)
+    pose.setPosition(x,.071+h,hit.z+(d.vz-(d.lift?1.4*hit.drag:0))*drift)
     clouds.setMatrixAt(clouds.count,pose)
     clouds.setColorAt(clouds.count++,tint.setRGB(t,d.tint*41,d.vy))
   }
@@ -203,21 +210,21 @@ function plume(hit,clouds,pose,tint) {
 function scatter(hit,water,earth,pose,tint,rings) {
   const side=Math.sign(hit.x)
   for(const d of hit.drops){
-    const t=hit.age-d.delay
+    const t=hit.age-d.delay-(d.lift?hit.release:0)
     if(t<0)continue
-    const lift=d.vy*hit.scale
+    const lift=Math.min(6.65,d.vy*hit.scale*(d.lift?hit.drag:1))
     const flight=lift/4.905
     if(t>flight && (!d.clay || t-flight>.245))continue
     const drag=d.clay?.63:1.5
     const drift=hit.scale*(-Math.expm1(-drag*Math.min(t,flight)))/drag
-    const x=hit.x+side*d.vx*drift,z=hit.z+(d.vz+hit.push)*drift
+    const x=hit.x+side*d.vx*drift,z=hit.z+(d.vz+(d.lift?-2.43*hit.drag:hit.push))*drift
     if(Math.abs(x)>2.83)continue
     if(t>flight){
       rings(x,z,t-flight,d.size)
       continue
     }
     const height=t*(lift-4.905*t)
-    const r=d.size*hit.scale*Math.min(1,height*55)
+    const r=d.size*hit.scale*Math.min(1,height*55)*(d.lift?1.25*hit.drag:1)
     const drops=d.clay?earth:water
     pose.makeScale(r,r*(1+.16*Math.abs(lift-9.81*t)),r)
     pose.elements[4]=side*d.vx*r*.14
@@ -252,16 +259,18 @@ function normals(p,normal,first) {
 function sheets(hit,p,i) {
   const side=Math.sign(hit.x)
   const first=i*588
-  for(let j=0;j<588 && hit.age<.48;j++) {
+  for(let j=0;j<588;j++) {
     const row=Math.floor(j/42)%7,col=j%42
     const release=j>=294
     const fan=hit.fans[col+(release?42:0)]
-    const t=hit.age-(release?.057:0)
+    const t=hit.age-(release?hit.release:0)
+    if(t<0 || t>=.43)continue
     const u=row/6
-    const reach=(.036+.83*t)*u*(1.52-.52*u)*hit.scale
-    const y=.071+u*(t*(fan.vy*hit.scale-4.905*t)+.028)
-    const run=(hit.push+(release?-1.72:.51))*u*hit.scale*(-Math.expm1(-1.42*t))/1.42
-    p.setXYZ(first+j,hit.x+side*reach*fan.x,t>=0?Math.max(.008,y):0,hit.z+reach*fan.z+run)
+    const reach=(.036+(release?1.51:.83)*t)*u*(1.52-.52*u)*hit.scale
+    const lift=fan.vy*hit.scale*(release?hit.drag:1)
+    const y=.071+u*(t*(lift-4.905*t)+.028)
+    const run=(release?-3.04*hit.drag*u:hit.push+.51)*u*hit.scale*(-Math.expm1(-1.42*t))/1.42
+    p.setXYZ(first+j,hit.x+side*reach*fan.x,Math.max(.008,y),hit.z+reach*fan.z+run)
   }
   for(let j=0;j<102;j++){
     const row=Math.floor(j/34)-1,angle=Math.PI*2*(j%34)/33
@@ -285,6 +294,8 @@ function seek(team,mark,hit,slot,time,speed) {
   hit.x=x
   hit.origin=team.distance-y-lag+(slot%10>=8?.031:lead*4.21)
   hit.push=.082*speed
+  hit.release=(slot%10>=8?.218:.277)*4.21/speed
+  hit.drag=1
 }
 
 function contacts(events,previous,soles,team,time,dt,reset) {
@@ -300,9 +311,18 @@ function contacts(events,previous,soles,team,time,dt,reset) {
       hit.scale=THREE.MathUtils.clamp(Math.sqrt(energy/11.2),.34,1.065)*(i<8?1:.83)
       hit.push=THREE.MathUtils.clamp(forward*.21,-1.7,2.1)
       hit.born=time-dt*(1-part)
+      hit.release=Infinity
+      hit.drag=1
       hit.x=last.x+(foot.x-last.x)*part-team.x
       hit.origin=last.z+(foot.z-last.z)*part-team.z+team.distance
       last.w++
+    }
+    if(!reset && dt>0 && last.w>0 && last.y<.071 && foot.y>=.071){
+      const hit=events[i+10*((last.w-1)%4)]
+      const rise=foot.y-last.y
+      const hind=i<8 && i%4>=2
+      hit.release=time-dt*(foot.y-.071)/rise-hit.born
+      hit.drag=(hind?1.08:.91)+.19*(team.resistance??.5)+.09*Math.min(1,rise/(dt*5))
     }
     last.set(foot.x,foot.y,foot.z,reset?0:last.w)
   }
@@ -341,6 +361,7 @@ export function sprayMesh(marks,ripples,water=undefined,low=false) {
   const previous=Array.from({length:10},()=>new THREE.Vector4())
   const ripplesAtRest=landingPool(water)
   const strength=filmLayer.uniforms.filmStrength.value
+  const release=filmLayer.uniforms.releaseStrength.value
   const mesh=new THREE.Mesh(geometry(),[filmLayer,wake])
   const beads=droplets('Water beads',false),clods=droplets('Clods',true),clouds=low?null:mist(noise)
   const pose=new THREE.Matrix4(),tint=new THREE.Color()
@@ -365,14 +386,17 @@ export function sprayMesh(marks,ripples,water=undefined,low=false) {
     for(const drops of particles)drops.count=0
     p.array.fill(0)
     strength.fill(0)
+    release.fill(0)
     events.forEach((hit,i)=>{
       if(reset || !water)seek(team,marks[owner][i%10],hit,i,time,speed)
       hit.age=time-hit.born
       hit.z=hit.origin-team.distance
       if(hit.age<0 || hit.age>=1.36 || (i%10>=8 && team.fall>.12 && hit.age<team.fall-.12))return
       strength[i]=1-THREE.MathUtils.smoothstep(hit.age,.136,.44)
+      const lifted=hit.age-hit.release
+      if(lifted>=0)release[i]=1-THREE.MathUtils.smoothstep(lifted,.145,.422)
       sheets(hit,p,i)
-      if(strength[i]>0)normals(p,normal,i*588)
+      if(strength[i]>0 || release[i]>0)normals(p,normal,i*588)
       scatter(hit,beads,clods,pose,tint,ripplesAtRest.land)
       if(clouds)plume(hit,clouds,pose,tint)
     })

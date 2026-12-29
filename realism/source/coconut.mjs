@@ -128,7 +128,7 @@ export function coconutPalms(landscape,compact=false) {
     bank.updateMatrix()
     plant(bank,palm,cache,trees,compact)
   }
-  if(trees.length!==23)throw Error('Coconut placement changed')
+  if(trees.length!==19)throw Error('Coconut placement changed')
   const update=batches(landscape,trees,compact)
   update(0)
   return update

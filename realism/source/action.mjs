@@ -1,5 +1,6 @@
 import {BufferGeometry,DoubleSide,Float32BufferAttribute,Mesh,MeshBasicMaterial,Quaternion,Vector3,MathUtils} from 'three'
 import {recovery} from './heat.mjs'
+import {braceRunner} from './drag.mjs'
 
 // Time, upper arm and forearm directions, wrist pitch, aim, torso turn and lean.
 // The elbow travels forward while the hand and rattan are still coming back.
@@ -220,6 +221,7 @@ export function createAction(runner,yoke,lead,mate) {
   if(!rider.bones.Cane4 || !rider.bones.Head_2)throw new Error('Missing cane or head')
   const path=keys()
   const blur=shutter(runner,rider.bones)
+  const brace=braceRunner(rider.bones)
   const nodes=[rider,animal,joints(mate),joints(yoke)].flatMap(actor=>Object.values(actor.bones))
   const saved=nodes.map(b=>({b,p:b.position.clone(),q:b.quaternion.clone()}))
   return {
@@ -229,17 +231,19 @@ export function createAction(runner,yoke,lead,mate) {
         b.quaternion.copy(q)
       }
     },
-    pose(age,t){
+    pose(age,t,load=null){
       for(const {b,p,q} of saved) {
         p.copy(b.position)
         q.copy(b.quaternion)
       }
       const active=blur.expose(t<0?age:-1)
       for(let row=0;active && row<2;row++) {
+        brace(load)
         strike(rider,path,age-.004*(2-row))
         blur.sample(row)
         this.restore()
       }
+      brace(load)
       if(age>0 && age<recovery)strike(rider,path,age)
       if(active)blur.sample(2)
       if(t>=0){

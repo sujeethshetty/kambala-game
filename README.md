@@ -41,10 +41,10 @@ npm run check:game
 
 ## Artwork
 
-The 66 track lamps and eight pavilion lamps use the same fluted brass profile. Nearby castings have finer curves and wick detail. The entrance opens onto the paddy with the teams identified by harness colour. The coconut trunks, fruit and moving fronds follow the 23 original tree positions.
+The 58 track lamps and eight pavilion lamps use the same fluted brass profile. Nearby castings have finer curves and wick detail. The entrance opens onto the paddy with the teams identified by harness colour. The coconut trunks, fruit and moving fronds follow the 19 tree positions along the course.
 
 The victory pavilion takes inspiration from the carved timber supports and courtyards of coastal Karnataka. Visual references include [Sahapedia’s study of guttumanes](https://www.sahapedia.org/many-facets-guttumanes-tulunadu) and [the woodwork at Kodialguthu](https://thekeybunch.com/kodialguthu-mangalore/). The doorway, screens, tilework and flower decorations are an original arrangement for the game.
 
 At the trophy lift, the dancers’ pleats, trains, garlands and earrings follow the turns and landings. The result screen keeps a gentle salute while the cup remains raised. Reduced motion disables the continuing salute and stride camera movement.
 
-The game depicts a stylised festival in the Kundapura region. The 360-metre course and royal setting are creative choices. The characters use Blender and MPFB with MakeHuman System Assets. The lighting uses Greg Zaal’s *Venice Sunset* from Poly Haven. Three.js draws the sky, water, crowd, runners, buffaloes and Yakshagana performers in real time.
+The game depicts a stylised festival in the Kundapura region. The 300-metre course and royal setting are creative choices. The characters use Blender and MPFB with MakeHuman System Assets. The lighting uses Greg Zaal’s *Venice Sunset* from Poly Haven. Three.js draws the sky, water, crowd, runners, buffaloes and Yakshagana performers in real time.

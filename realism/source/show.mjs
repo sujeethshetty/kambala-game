@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import {rivalAge,finishLine,championshipWin} from './heat.mjs'
 import {createAction,fallOffset} from './action.mjs'
+import {runnerLoad,clayResistance} from './drag.mjs'
 import {eyelids,expressions} from './expression.mjs'
 import {raceField,awardField} from './field.mjs'
 import {stageDetails} from './stage.mjs'
@@ -223,6 +224,12 @@ function fitBody({position,rest,horn},centre,light) {
   position.needsUpdate=true
 }
 
+// Cameras swap the lanes in a friend race. The gait stays with the team.
+export function stridePhase(metres,team){
+  if(!Number.isFinite(metres)||!['red','blue'].includes(team))throw RangeError('Invalid stride')
+  return metres/4.21+(team==='blue'?.173:0)
+}
+
 export function teamRig(asset,index) {
   if(!asset?.scene || ![0,1].includes(index))throw new TypeError('Invalid team')
   const prefix=index?'Indigo':'Red'
@@ -230,7 +237,7 @@ export function teamRig(asset,index) {
   const runner=root.getObjectByName(prefix+'_runner')
   const palm=runner.getObjectByName('PalmR')
   const yoke=root.getObjectByName(prefix+'_yoke')
-  const tip=yoke.getObjectByName('Lead8')
+  const tip=yoke.getObjectByName('Lead8'),knot=yoke.getObjectByName('Lead0')
   const play=playback(asset)
   runner.position.set(0,0,-2.632)
   root.updateMatrixWorld(true)
@@ -243,12 +250,12 @@ export function teamRig(asset,index) {
   const animate=expressions(lead,mate,runner,index)
   const leadForm=buffaloForm(lead),mateForm=buffaloForm(mate)
   const anchor=palm.worldToLocal(tip.getWorldPosition(new THREE.Vector3()))
-  const delta=new THREE.Vector3()
+  const delta=new THREE.Vector3(),taut=new THREE.Vector3()
   const links=Array.from({length:8},(_,i)=>yoke.getObjectByName('Lead'+(i+1)))
   return {
     root,prefix,feet,runner,x:6.4*index,
-    place(travel,weight,age=-1,fall=-1,lane=index,time=0,round=3){
-      if(!Number.isFinite(travel+weight+age+fall+time)||weight<0||weight>1)throw RangeError('Invalid team pose')
+    place(travel,weight,age=-1,fall=-1,lane=index,time=0,round=3,speed=weight*(finishLine+6)/(raceTime-1.1)){
+      if(!Number.isFinite(travel+weight+age+fall+time+speed)||speed<0||weight<0||weight>1)throw RangeError('Invalid team pose')
       action.restore()
       if(![0,1].includes(lane))throw RangeError('Missing lane')
       leadForm(round)
@@ -257,14 +264,18 @@ export function teamRig(asset,index) {
       this.fall=fall
       this.z=travel-2.08
       this.distance=travel
+      // Both teams encounter the same strips of softer soil at the same distance.
+      this.resistance=clayResistance(travel)
       this.strength=weight
-      this.speed=weight*(finishLine+6)/(raceTime-1.1)
-      this.phase=travel/4.21+lane*.173
+      this.speed=speed
+      this.phase=stridePhase(travel,index?'blue':'red')
       root.position.set(this.x,0,this.z)
       runner.position.set(-.523*weight,0,-2.632-.292*weight)
       play(((this.phase+3)%1)*40/24,weight)
-      action.pose(age,fall)
-      animate(time,weight,fall,age)
+      const load=runnerLoad(this,age)
+      action.pose(age,fall,load)
+      const brace=weight*THREE.MathUtils.smoothstep(Math.cos(4*Math.PI*(this.phase-.089)),-.41,.95)
+      animate(time,weight,fall,age,fall>=0?0:brace*this.resistance)
       // Keep the line exactly in the hand while easing out of the stationary pose.
       root.updateMatrixWorld(true)
       palm.localToWorld(delta.copy(anchor))
@@ -274,6 +285,10 @@ export function teamRig(asset,index) {
       }
       tip.parent.worldToLocal(delta).sub(tip.position)
       links.forEach((link,i)=>link.position.addScaledVector(delta,(i+1)/8))
+      if(load)for(let i=0;i<7;i++){
+        taut.lerpVectors(knot.position,tip.position,(i+1)/8)
+        links[i].position.lerp(taut,load.pull)
+      }
     }
   }
 }
@@ -296,11 +311,10 @@ function running(teams,state,after) {
   const speedFactor=(kick||rivalKick) ? .55 : 1
   const extra=(speed,out)=>out?4*after+(speed*.64-4)*slow:speed*after*speedFactor
   const clock=countdownTime+time+after
-  teams[0].place(player.x+extra(player.speed,kick),weight,time+after-swing,kick?after:-1,0,clock)
+  teams[0].place(player.x+extra(player.speed,kick),weight,time+after-swing,kick?after:-1,0,clock,3,kick?4:player.speed*speedFactor)
   const age=state.online?time+after-state.rivalSwing:rivalAge(time+after,state.round)
-  teams[1].place(rival.x+extra(rival.speed,rivalKick),weight,age,rivalKick?after:-1,1,clock,state.online?3:state.round)
-  teams[0].speed=kick?4:player.speed*speedFactor
-  teams[1].speed=rivalKick?4:rival.speed*speedFactor
+  teams[1].place(rival.x+extra(rival.speed,rivalKick),weight,age,rivalKick?after:-1,1,clock,state.online?3:state.round,
+    rivalKick?4:rival.speed*speedFactor)
 }
 
 export function demoStroke(t,lane) {
@@ -398,7 +412,7 @@ function narrowShot(name,t) {
   const lift=THREE.MathUtils.smoothstep(t,.51,.99)
   const views={
     'Race':[[-2.39,3.08,-6.22],[-.144,1.033,-.96],30],
-    'Chase':[[.334+.295*Math.sin(.64*t),2.366,-6.65],[-.107,1.12,-.81],23.2],
+    'Chase':[[.334+.295*Math.sin(.64*t),2.366,-7.11],[-.107,1.12,-.81],23.2],
     'Trackside':[[-3.24,7.38,-.612],[1.419,1.,-.92],31.3],
     'Runner':[[-2.722,1.496,-1.971],[-.583,1.275,-2.861],38.3],
     'Head-on':[[.19+.232*Math.sin(.75*t),1.65,6.79],[0,.99,-.27],26.4],
@@ -433,13 +447,13 @@ function view(camera,name,z,time,aspect,prize) {
   frameView(camera,eye,aim,z,aspect,fov,prize?.04:clip)
 }
 
-function strideCamera(camera,name,z,time,speed){
+function strideCamera(camera,name,z,time,speed,team){
   if(camera.userData.reduceMotion)return
   const runout=THREE.MathUtils.smoothstep(finishLine-2.08-z,.01,9)
   const gain=runout*THREE.MathUtils.smoothstep(time,0,.57)*THREE.MathUtils.smoothstep(speed,3,13.5)
   camera.userData.rush=gain
   camera.userData.clock=time
-  const phase=(z+2.08)/4.21
+  const phase=stridePhase(z+2.08,team)
   // Front hooves enter the water at .435 and .565 of the lead animal's stride.
   const beat=Math.cos(4*Math.PI*phase)*(.52+.48*Math.cos(2*Math.PI*(phase-.50)))
   const height=name==='Runner'?-.012*Math.cos(4*Math.PI*phase-.89):.007*beat
@@ -628,7 +642,7 @@ function views(camera,race,award,run,stage){
       if(prize)stage.play(after-finishHold,state.team)
       view(camera,angle,z,fall?elapsed:t,aspect,prize)
       if(fall && state.opponentOut)camera.position.x+=6.4
-      if(!prize && state.status==='racing')strideCamera(camera,angle,z,t,state[state.team].speed)
+      if(!prize && state.status==='racing')strideCamera(camera,angle,z,t,state[state.team].speed,state.team)
       if(!prize)run.cheer(state.time+elapsed,z,camera)
       return {scene:prize?award:race,camera,angle}
     },
@@ -640,7 +654,7 @@ function views(camera,race,award,run,stage){
       const z=prize?0:run.preview(t)
       if(prize)stage.play(t-raceTime,'red')
       view(camera,angle,z,t,aspect,prize)
-      if(!prize)strideCamera(camera,angle,z,t,12*THREE.MathUtils.smoothstep(t,.55,1.65))
+      if(!prize)strideCamera(camera,angle,z,t,(finishLine+6)/(raceTime-1.1)*THREE.MathUtils.smoothstep(t,.55,1.65),'red')
       if(!prize)run.cheer(t,z,camera)
       return {scene:prize?award:race,camera,angle}
     }

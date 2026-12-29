@@ -84,7 +84,7 @@ function oldBrass(model,lamps){
   })
 }
 
-for(const compact of [false,true])test('all 66 lamps keep the ornate profile across the full race '+compact,async()=>{
+for(const compact of [false,true])test('all 58 lamps keep the ornate profile across the full race '+compact,async()=>{
   const scene=new T.Scene(),model=await load('Landscape',compact)
   const update=lampLight(scene,model,{material:{uniforms:{}}},compact)
   update(0,0)
@@ -105,10 +105,10 @@ for(const compact of [false,true])test('all 66 lamps keep the ornate profile acr
   checkCasting(far.geometry,compact?1500:2100)
   checkSilhouette(close)
   checkSilhouette(far)
-  oldBrass(model,assertSeated(scene,66))
-  for(const z of [0,9,23,60,118,131,173,201,246,307,349,finishLine,0]){
+  oldBrass(model,assertSeated(scene,58))
+  for(const z of [0,9,23,42,60,92,118,122,142,173,192,202,229,250,282,289,finishLine,0]){
     update(z/12,z)
-    const items=assertSeated(scene,66)
+    const items=assertSeated(scene,58)
     assert.ok(items.some(l=>l.mesh===close && Math.abs(l.center.z-z)<11),'No detailed lamps at '+z)
     assert.ok(items.filter(l=>l.mesh===close).length<=14,'Overdrawing detailed fittings')
     assert.equal(air.material.uniforms.flameTime.value,z/12)

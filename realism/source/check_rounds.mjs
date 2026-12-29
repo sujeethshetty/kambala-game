@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {startHeat, drive, cane, advanceHeat, rivalAge} from './heat.mjs'
+import {startHeat, drive, cane, advanceHeat, rivalAge, paceScale} from './heat.mjs'
 import {press, session, step, finished, roundLabel, outcome} from './controls.mjs'
 import {finishHold, countdownTime} from './show.mjs'
 
@@ -31,7 +31,7 @@ function balance(team) {
   assert.ok(times[0]>32 && times[0]<33 && times[1]>30.6 && times[1]<31.4 && times[2]>29.8 && times[2]<=30.1)
   const strong=[1,2,3].map(round=>play(team,round,.87))
   const margins=strong.map(g=>g[team].x-g[g.opponent].x)
-  assert.ok(margins[0]>margins[1] && margins[1]>margins[2] && margins[2]>6 && margins[2]<10.2)
+  assert.ok(margins[0]>margins[1] && margins[1]>margins[2] && margins[2]>6*paceScale && margins[2]<10.2*paceScale)
   assert.ok(strong.every(g=>g.status==='won' && Math.abs(g.time-strong[0].time)<1e-8))
   console.log(team,'rival times',times.map(t=>t.toFixed(3)),'strong run margins',margins.map(m=>m.toFixed(2)))
 }
