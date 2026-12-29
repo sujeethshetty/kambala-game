@@ -161,7 +161,7 @@ function stands(scene,crowd,placements,compact,teams) {
   }
   const view=new THREE.Frustum(),clip=new THREE.Matrix4()
   const bounds=new THREE.Box3()
-  const rice=scene.getObjectByName('Rice').children
+  const rice=scene.getObjectByName('Rice').children.concat(scene.getObjectByName('Middle rice').children)
   const shadow=scene.children.find(light=>light.isDirectionalLight && light.castShadow).shadow
   let previousCasters
   return (time,z,camera,frozen=false)=>{

@@ -83,6 +83,8 @@ function raceDetail(show) {
   assert.equal(middle,bank('Return_bank'),'Keep shared landscape geometry')
   assert.ok(middle.index.count/3<53000,'Full bank detail on a small screen')
   show.update(10,844/390,'Trackside')
+  const plots=scene.getObjectByName('Middle rice').children.filter(o=>o.visible)
+  assert.ok(plots.length && plots.every(o=>o.boundingBox?.min.x>9.32),'Drawing rice behind the camera')
   const paddies=scene.getObjectByName('Rice').children.filter(o=>o.visible && o.name==='Paddy')
   assert.ok(paddies.length && paddies.every(o=>o.geometry.index.count/3<=24),'Full detail on distant rice')
 }

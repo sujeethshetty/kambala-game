@@ -180,8 +180,9 @@ function middleRice(scene,material,compact,random){
   const steps=compact?42:53
   const pose=new THREE.Object3D(),tint=new THREE.Color()
   for(let center=0;center<=finishLine;center+=45){
-    const patch=new THREE.InstancedMesh(blades,material,steps*64)
-    for(let j=0;j<patch.count;j++){
+    const banks=[-1,1].map(()=>new THREE.InstancedMesh(blades,material,steps*32))
+    for(let j=0;j<steps*64;j++){
+      const patch=banks[j%2],index=Math.floor(j/2)
       const row=Math.floor(j/(2*steps)),side=j%2?1:-1
       const z=center+45*((Math.floor(j/2)%steps+random())/steps-.5)
       const radius=18.6+row*.78+.86*Math.sin(z*.165)+.32*random()
@@ -193,12 +194,16 @@ function middleRice(scene,material,compact,random){
       pose.rotation.y=j*2.4
       pose.scale.set(1,height,1)
       pose.updateMatrix()
-      patch.setMatrixAt(j,pose.matrix)
-      patch.setColorAt(j,tint.setRGB(.074+.46*age*age,.37+.19*age,.078))
+      patch.setMatrixAt(index,pose.matrix)
+      patch.setColorAt(index,tint.setRGB(.074+.46*age*age,.37+.19*age,.078))
     }
-    patch.layers.set(1)
-    patch.computeBoundingSphere()
-    group.add(patch)
+    for(const patch of banks){
+      patch.layers.set(1)
+      patch.computeBoundingSphere()
+      patch.computeBoundingBox()
+      patch.boundingBox.expandByScalar(.29)
+      group.add(patch)
+    }
   }
   scene.add(group)
   return group
