@@ -176,7 +176,7 @@ export function raceField(scene,landscape,spray,soil,quality) {
   clearStandards(landscape.scene.getObjectByName('Finish_bank'),finishLine)
   const lamps=lampLight(scene,landscape.scene,water,quality.compact)
   const landing=impactWater(scene)
-  const splashes=[0,1].map(()=>sprayMesh(spray,water.material.uniforms.normalSampler.value))
+  const splashes=[0,1].map(()=>sprayMesh(spray,water.material.uniforms.normalSampler.value,water.material.uniforms))
   splashes.forEach(({mesh},i)=>{mesh.name='Spray '+i;scene.add(mesh)})
   const palms=coconutPalms(landscape.scene,quality.compact)
   landscape.scene.traverse(obj=>{if(obj.isMesh)obj.receiveShadow=true})

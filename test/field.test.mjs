@@ -128,3 +128,37 @@ test('two egrets unfold from the far bank, clear the rail and replay determinist
   pose(35)
   assert.ok(first.position.equals(standing) && second.position.equals(rest))
 })
+
+test('the crown follows a downward water crossing, stays planted and clears on restart',async()=>{
+  const {sprayMesh}=await import('../realism/source/spray.mjs')
+  const {water}=shore()
+  const u=water.material.uniforms
+  const set=Array.from({length:10},()=>[.6,0,.7,1])
+  const {mesh,draw}=sprayMesh({Red:set,Indigo:set},u.normalSampler.value,u)
+  const frame=(t,y)=>{
+    u.soles.value.forEach(v=>v.set(.7,.35,0,0))
+    u.soles.value[0].set(.72,y,-2+t*4,1)
+    draw(t,team(0,11*t))
+  }
+  frame(0,.23)
+  frame(.01,.091)
+  const strength=mesh.material[0].uniforms.filmStrength.value
+  assert.ok(strength.every(v=>v===0))
+  frame(.02,.051)
+  assert.equal(strength.filter(v=>v>0).length,1)
+  const k=strength.findIndex(v=>v>0)*588
+  const pos=mesh.geometry.attributes.position
+  const origin=()=>pos.getZ(k)+11*.02-2.08
+  assert.ok(Math.abs(origin()+1.94)<.002)
+  assert.ok(Math.abs(pos.getX(k)-.72)<.002)
+  frame(.03,.041)
+  assert.ok(Math.abs(origin()+.11+1.94)<.002)
+  let landed=false
+  for(let i=4;i<105;i++){
+    frame(i/100,.16)
+    if(u.landings.value.some(v=>v.w>0))landed=true
+  }
+  assert.ok(landed,'Missing secondary ripples')
+  frame(0,.25)
+  assert.ok(u.landings.value.every(v=>!v.w))
+})

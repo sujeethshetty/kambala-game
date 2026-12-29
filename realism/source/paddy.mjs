@@ -33,7 +33,7 @@ function contacts() {
       for(int i=0;i<2;i++){
         vec2 d=p-pairs[i].xy;
         float path=abs(d.x)-.884;
-        float stern=smoothstep(-.85,1.6,-d.y)*(1.-smoothstep(2.,12.7,-d.y));
+        float stern=smoothstep(-.85,1.6,-d.y)*(1.-smoothstep(2.,26.,-d.y));
         float width=.195+.052*max(0.,-d.y);
         float trough=exp(-path*path/width);
         float centre=1.-smoothstep(1.29,2.32,abs(d.x));
@@ -72,11 +72,21 @@ function contacts() {
 // Only the nearest stride on this side of the yoke can reach the fragment.
 function wakeRings() {
   return `uniform vec4 hoofTrail[16];
+    uniform vec4 landings[16];
     vec2 wakeRings(vec2 p,vec2 chop){
       vec2 tilt=vec2(0.);
       for(int j=0;j<2;j++){
         vec2 d=p-pairs[j].xy;
-        if(churn[j]<.01 || abs(d.x)>2.63 || d.y>1.4 || d.y< -20.)continue;
+        if(churn[j]<.01 || abs(d.x)>2.63 || d.y>1.4 || d.y< -26.)continue;
+        if(d.y<1. && d.y> -15.){
+          for(int l=0;l<8;l++){
+            vec4 drop=landings[j*8+l];
+            vec2 r=p-drop.xy;
+            float dist=length(r)+.001;
+            float front=dist-drop.z;
+            tilt+=r/dist*drop.w*front*exp(-2200.*front*front);
+          }
+        }
         int first=8*j+(d.x<0.?0:4);
         for(int k=0;k<4;k++){
           vec4 hit=hoofTrail[first+k];
@@ -89,7 +99,7 @@ function wakeRings() {
           float wave=range-.087-.61*age+.039*chop.x;
           float band=exp(-48.*wave*wave)*sin(38.*wave);
           float fade=smoothstep(.0,.13,age)*(1.-smoothstep(.42,2.,age));
-          tilt+=v/max(range,.015)*(.075*band*fade*churn[j])*(.75+.61*chop.y);
+          tilt+=v/max(range,.015)*(.127*band*fade*churn[j])*(.75+.61*chop.y);
         }
       }
       return tilt;
@@ -210,6 +220,7 @@ export function floodedTrack(soil,width=1280) {
   mat.uniforms.churn={value:new THREE.Vector2()}
   mat.uniforms.impact={value:new THREE.Vector3(0,0,-1)}
   mat.uniforms.soles={value:Array.from({length:20},()=>new THREE.Vector4())}
+  mat.uniforms.landings={value:Array.from({length:16},()=>new THREE.Vector4(0,0,0,0))}
   mat.uniforms.hoofTrail={value:Array.from({length:16},()=>new THREE.Vector4())}
   mat.uniforms.pairs={value:[new THREE.Vector4(),new THREE.Vector4()]}
   const start=mat.fragmentShader.indexOf('void main()')
@@ -246,7 +257,7 @@ export function disturb(water,teams,time,marks) {
     for(let i=0;i<8;i++){
       const [x,y,phase]=marks[team.prefix][i]
       const start=team.z-y+(phase-team.phase)*4.21
-      uniforms.hoofTrail.value[lane*8+i].set(team.x+x,start,team.z-y+.105*4.21,1/Math.max(1,team.speed))
+      uniforms.hoofTrail.value[lane*8+i].set(team.x+x,start,team.z-y+.026*4.21,1/Math.max(1,team.speed))
     }
     team.feet.forEach((foot,i)=>{
       point.set(0,i<8?.15:.069,0).applyMatrix4(foot.matrixWorld)

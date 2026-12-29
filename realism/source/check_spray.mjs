@@ -23,7 +23,7 @@ const films=mesh.material[0].uniforms.filmStrength
 assert.ok(films && films.value.length===40,'No breakup over a spray sheet’s lifetime')
 const fan=mesh.geometry.attributes.position
 const tops=Array.from({length:40},(_,i)=>fan.getY(588*i+294+6*42+20))
-assert.ok(Math.max(...tops)>.78 && Math.max(...tops)<1.55,'Lift jet should break near the upper leg')
+assert.ok(Math.max(...tops)>.38 && Math.max(...tops)<.76,'Keep the water crown below the belly')
 assert.ok(mesh.material[1].opacity>=.21 && mesh.material[1].opacity<=.44,'Missing translucent wake')
 const normal=mesh.geometry.attributes.normal
 const active=films.value.findIndex(f=>f>.7)
