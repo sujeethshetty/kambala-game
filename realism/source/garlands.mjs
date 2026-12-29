@@ -153,3 +153,27 @@ export function pavilionFlowers(scene,compact){
   for(const center of [-2.32,0,2.32])festoon(flowers,leaves,center,false)
   scene.add(marigolds(flowers,compact),instances('Leaf festoons',hangingLeaf(),leaves))
 }
+
+// Tie a short garland to a pair of bamboo uprights outside the running water.
+export function railFlowers(scene){
+  if(!scene?.isScene)throw TypeError('Missing race banks')
+  const posts=[],flowers=[],leaves=[]
+  const spacing=152.45/63
+  for(let n=0;n<12;n++){
+    const side=n%2?1:-1
+    const start=13.6+spacing*(12*n+Math.round(3*seed(n)))
+    strand(flowers,leaves,side,start,n)
+    for(const z of [start,start+spacing]){
+      const position=new THREE.Vector3(3.2+side*6.969,.704,z)
+      posts.push({position,rotation:[0,z,0],scale:new THREE.Vector3(1,1,1),tint:0xae7632})
+      knot(flowers,leaves,side,z)
+    }
+  }
+  const bamboo=new THREE.CylinderGeometry(.038,.054,1.132,8)
+  const post=instances('Bamboo ties',bamboo,posts)
+  const petals=marigolds(flowers,true)
+  const leaf=instances('Tied rice leaves',new THREE.SphereGeometry(1,5,3).translate(0,-1,0),leaves)
+  petals.layers.set(1)
+  leaf.layers.set(1)
+  scene.add(post,petals,leaf)
+}

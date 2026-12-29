@@ -93,8 +93,10 @@ function plot(seed,r,i) {
   if(z< -16.14||z>finishLine+13)return [3.2+side*r()*20.8,-.075,z,1]
   if(z< -9.49)return [3.2+side*(9.3+10.8*r()),-.075,-16.2-r()*4,1]
   if(i>=2480 && z> -8) {
-    const x=3.2+6.4*(Math.floor(r()*3)-1)+.63*(r()-.5)
-    return [x,.188,z,.36]
+    const bank=Math.floor(r()*3)-1
+    const x=3.2+6.4*bank+.57*(r()-.5)
+    const tuft=.5+.5*Math.sin(1.79*z+bank*7)*Math.cos(3.35*z)
+    return [x,.18,z,(bank?.49:.31)+.34*tuft]
   }
   if(row===17 || row===18 || r()<.056)return null
   const x=9.22+.376*row+.105*Math.sin(.34*z+side)+.084*(r()-.5)
@@ -121,8 +123,8 @@ function sow(shape,material,seed,r) {
     dummy.scale.set(spread,height,spread)
     dummy.updateMatrix()
     plants.setMatrixAt(plants.count,dummy.matrix)
-    const straw=age*age
-    tint.setRGB(.114+.774*straw+.069*r(),.389+.223*age+.112*r(),.119+.086*r())
+    const straw=age*age*(h===1?.72:.35)
+    tint.setRGB(.081+.682*straw+.053*r(),.346+.234*age+.092*r(),.088+.074*r())
     plants.setColorAt(plants.count++,tint)
   }
   plants.layers.set(1)

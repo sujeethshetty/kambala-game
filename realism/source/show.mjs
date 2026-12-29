@@ -419,7 +419,7 @@ function view(camera,name,z,time,aspect,prize) {
     if(name==='Trackside')return frameView(camera,[-5.5,3.72,-.91],[0,.67,-1],z,aspect,44.5,4.255,true)
   }
   const cameras={
-    'Chase':[[3.1+.85*Math.sin(.66*time),2.28,-11.49],[3.2,1.02,-.18],35],
+    'Chase':[[-2.54+.11*Math.sin(.66*time),2.22,-10.46],[2.91,.98,-1.19],38.6],
     'Trackside':[[-10.51,5.03,-.229],[0,1.254,-.835],23.35,8.82],
     'Hooves':[[-2.434,.317,2.39],[-1.09,.516,.321],35],
     'Runner':[[-4.03,1.39,-1.75],[-.6,1.34,-2.55],51,1.96],

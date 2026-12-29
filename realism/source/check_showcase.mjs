@@ -578,7 +578,15 @@ function testFieldDetail() {
   const fans=scene.getObjectByName('Spectators')
   const seats=()=>fans.children.reduce((count,batch)=>count+batch.count,0)
   const side=seats()
-  live(g,0,'Chase')
+  const chase=live(g,0,'Chase').camera
+  const player=new Vector3(0,1,g.red.x-2.08).applyMatrix4(chase.matrixWorldInverse)
+  const rival=new Vector3(6.4,1,g.red.x-4.08).applyMatrix4(chase.matrixWorldInverse)
+  assert.ok(rival.z<player.z,'The rival dominates the chase when trailing by two metres')
+  const posts=scene.getObjectByName('Bamboo ties')
+  assert.ok(posts?.isInstancedMesh && posts.count>=8)
+  for(let i=0;i<posts.count;i++){
+    assert.ok(Math.abs(posts.instanceMatrix.array[16*i+12]-3.2)>6.12,'Post inside the lane')
+  }
   assert.ok(seats()>side,'Spectators outside the side shot still drawing')
   const crops=plants.children.filter(o=>o.visible)
   assert.ok(crops.length<=8,'Rice behind the camera still drawing')

@@ -267,7 +267,8 @@ function spectator(normalMap) {
           float clothLight=max(max(color.r,color.g),color.b);
           float trim=smoothstep(.74,1.18,position.y);
           vec3 dye=mix(instanceColor.rgb,instanceColor.brg,trim);
-          vColor.rgb=mix(color.rgb,clothLight*dye,.58);
+          vec3 cloth=mix(color.rgb,clothLight*dye,.58);
+          vColor.rgb=mix(cloth,vec3(dot(cloth,vec3(.21,.72,.07))),.28)*.88;
         }
       #endif`)
   }

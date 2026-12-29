@@ -45,31 +45,35 @@ function air(shader,field) {
       // Integrate the low bank of mist along the visible ray, including in the mirror.
       float opticalDepth(vec3 dir,float rangeAir){
         const int steps=${field.compact?4:7};
-        float stride=max(0.,min(rangeAir,82.)-3.)/float(steps);
+        float stride=max(0.,min(rangeAir,104.)-10.)/float(steps);
         float sum=0.;
         vec3 wind=vec3(-.42,0.,.16)*mistTime;
         for(int i=0;i<steps;i++){
-          vec3 p=cameraPosition+dir*(3.+(float(i)+.5)*stride);
+          vec3 p=cameraPosition+dir*(10.+(float(i)+.5)*stride);
           vec3 uvw=(p+wind)*vec3(.0037,.019,.0028);
           float vapor=textureLod(mist,uvw,0.).r;
           float layer=exp(-.46*max(0.,p.y)) * smoothstep(-.12,.12,p.y);
           sum+=layer*smoothstep(.23,.81,vapor);
         }
-        return stride*sum*.0058;
+        return stride*sum*.0067;
       }`)
     .replace('#include <fog_fragment>',`
       float rangeAir=length(hazeRay);
       vec3 sight=hazeRay/max(rangeAir,.001);
-      float amber=pow(max(0.,dot(sight,sunAxis)),4.2);
+      float amber=pow(max(0.,dot(sight,sunAxis)),9.);
       float above=max(0.,cameraPosition.y+hazeRay.y);
       float lowMist=exp(-above*.232);
-      float depthAir=max(0.,rangeAir-8.)*fogDensity;
+      float depthAir=max(0.,rangeAir-11.)*fogDensity;
       float coverAir=1.-exp(-depthAir*depthAir*(.37+.69*lowMist));
-      vec3 haze=mix(fogColor,vec3(.709,.302,.136),amber);
+      vec3 horizon=mix(fogColor,vec3(.237,.263,.465),.54);
+      vec3 haze=mix(horizon,vec3(.653,.329,.169),amber);
+      haze*=(1.-.16*smoothstep(2.,19.,above));
       haze*=.704+.274*lowMist;
       vec3 distantColour=mix(gl_FragColor.rgb,haze,coverAir);
       float transmittance=exp(-opticalDepth(sight,rangeAir));
-      vec3 scattered=mix(fogColor*.69,vec3(.78,.367,.154),amber);
+      vec3 scattered=mix(horizon*.83,vec3(.651,.326,.187),amber);
+      float bankAir=.14*smoothstep(12.,43.,rangeAir)*lowMist;
+      transmittance*=1.-bankAir;
       gl_FragColor.rgb=mix(scattered,distantColour,transmittance);`)
 }
 
@@ -92,6 +96,8 @@ function trampledBank(shader) {
   shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
     vec3 bundPos=cameraPosition+hazeRay;
     float acrossBank=abs(bundPos.x-3.2);
+    float closeBank=1.-smoothstep(2.,10.,length(hazeRay));
+    diffuseColor.rgb*=1.-.44*closeBank;
     float bankFade=1.-smoothstep(9.,24.,length(hazeRay));
     if(bankFade>0. && acrossBank<8.4 && bundPos.y>.047){
       float z=bundPos.z+step(3.2,bundPos.x)*2.78;
@@ -171,7 +177,7 @@ function paddyColour(shader) {
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.031,.047,.044),.47*riceFurrow);
     vec2 parcel=floor(winding*vec2(.041,.057));
     float harvest=fract(dot(parcel,vec2(.618,.373)));
-    diffuseColor.rgb*=mix(vec3(.72,1.,.89),vec3(1.48,1.14,.73),harvest);
+    diffuseColor.rgb*=mix(vec3(.52,.94,.76),vec3(1.32,1.06,.64),harvest);
     float channel=1.-smoothstep(.008,.031,abs(line.y-.041-.016*cropAge));
     float waterFill=max(channel,smoothstep(.86,.98,harvest))*(1.-bund);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.08,.119,.161),.46*waterFill);
@@ -230,6 +236,6 @@ export function eveningLight(scene,field=false,compact=false) {
     if(!m?.fog || seen.has(m))return
     seen.add(m)
     const bank=field && node.name.includes('bank') && ['Brass','Timber','Clay','Weave'].includes(m.name)
-    finish(m,data,bank)
+    finish(m,node.isSkinnedMesh?null:data,bank)
   })
 }

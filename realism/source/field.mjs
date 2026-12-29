@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import {floodedTrack,disturb} from './paddy.mjs'
 import {sprayMesh} from './spray.mjs'
 import {rice} from './rice.mjs'
+import {railFlowers} from './garlands.mjs'
 import {egrets} from './egret.mjs'
 import {lampLight} from './lamps.mjs'
 import {coconutPalms} from './coconut.mjs'
@@ -187,7 +188,7 @@ function clearStandards(bank,station) {
 
 export function raceField(scene,landscape,spray,soil,quality) {
   if(!scene?.isScene || !landscape.scene || !spray || !quality?.shadow)throw Error('Missing field elements')
-  scene.fog=new THREE.FogExp2(0x7588a0,.00695)
+  scene.fog=new THREE.FogExp2(0x8391b6,.00647)
   const water=floodedTrack(soil,quality.water)
   const sun=water.material.uniforms.sunDirection
   const evening=sky(scene,finishLine/2,sun)
@@ -201,6 +202,7 @@ export function raceField(scene,landscape,spray,soil,quality) {
   const palms=coconutPalms(landscape.scene,quality.compact)
   landscape.scene.traverse(obj=>{if(obj.isMesh)obj.receiveShadow=true})
   scene.add(landscape.scene,water)
+  railFlowers(scene)
   const breeze=rice(scene,quality.compact)
   const flight=egrets(scene)
   return (t,teams,z=teams[0].z,title=false)=>{
