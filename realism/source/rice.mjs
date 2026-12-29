@@ -164,6 +164,46 @@ function lowlands(scene,compact) {
   scene.add(field)
 }
 
+// Between the detailed rows and distant parcels, six blades share a root.
+function middleRice(scene,material,compact,random){
+  const blades=new THREE.BufferGeometry(),points=[],colours=[]
+  for(let j=0;j<6;j++){
+    const a=j*2.4,x=Math.cos(a),z=Math.sin(a)
+    points.push(-.084*z,0,.084*x,.084*z,0,-.084*x,.35*x,.61+.041*j,.35*z)
+    colours.push(.15,.26,.074,.23,.36,.095,.97,1,.38)
+  }
+  blades.setAttribute('position',new THREE.Float32BufferAttribute(points,3))
+  blades.setAttribute('color',new THREE.Float32BufferAttribute(colours,3))
+  blades.computeVertexNormals()
+  const group=new THREE.Group()
+  group.name='Middle rice'
+  const steps=compact?42:53
+  const pose=new THREE.Object3D(),tint=new THREE.Color()
+  for(let center=0;center<=finishLine;center+=45){
+    const patch=new THREE.InstancedMesh(blades,material,steps*64)
+    for(let j=0;j<patch.count;j++){
+      const row=Math.floor(j/(2*steps)),side=j%2?1:-1
+      const z=center+45*((Math.floor(j/2)%steps+random())/steps-.5)
+      const radius=18.6+row*.78+.86*Math.sin(z*.165)+.32*random()
+      const x=3.2+side*radius
+      const fade=1.-THREE.MathUtils.smoothstep(radius,23,44)
+      const age=.5+.29*Math.sin(.41*x+.136*z)+.21*Math.sin(.31*z-.14*x)
+      const height=(.312+.674*fade)*(.718+.252*age+.39*random())
+      pose.position.set(x,-.024,z)
+      pose.rotation.y=j*2.4
+      pose.scale.set(1,height,1)
+      pose.updateMatrix()
+      patch.setMatrixAt(j,pose.matrix)
+      patch.setColorAt(j,tint.setRGB(.074+.46*age*age,.37+.19*age,.078))
+    }
+    patch.layers.set(1)
+    patch.computeBoundingSphere()
+    group.add(patch)
+  }
+  scene.add(group)
+  return group
+}
+
 export function rice(scene,compact=false) {
   if(!scene?.isScene)throw TypeError('Missing paddy field')
   lowlands(scene,compact)
@@ -176,10 +216,12 @@ export function rice(scene,compact=false) {
   crops.add(sow(shape,material,{z:-13,channel:true},random))
   for(let z=-41;z<finishLine+55;z+=14)crops.add(sow(shape,material,{z,channel:false},random))
   scene.add(crops)
+  const middle=middleRice(scene,material,compact,random)
   return (time,z)=>{
     if(!Number.isFinite(time+z))throw RangeError('Invalid paddy view')
     station.value=z
     breeze.value=time
+    for(const patch of middle.children)patch.visible=Math.abs(patch.boundingSphere.center.z-z)<(compact?75:96)
     for(const strip of crops.children){
       const distance=Math.abs(strip.boundingSphere.center.z-z)
       strip.visible=distance<(compact?59:80)

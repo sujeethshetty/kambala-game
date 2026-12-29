@@ -170,24 +170,33 @@ function bark(shader) {
 function paddyColour(shader) {
   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     vec3 plot=hazeRay+cameraPosition;
+    float fieldDistance=length(hazeRay);
+    float detail=1.-smoothstep(22.,94.,fieldDistance);
     vec2 winding=plot.xz+vec2(.86,1.24)*sin(plot.zx*.117)+.17*sin(plot.zx*.771);
-    float cropAge=texture2D(map,winding*.062).r;
-    vec2 line=abs(fract(winding*vec2(.041,.057))-.5);
-    float bund=1.-smoothstep(.002,.014,min(line.x,line.y));
-    float rows=(winding.x+winding.y*.235)*6.15+.76*sin(winding.y*.69)+.52*cropAge;
-    float riceFurrow=smoothstep(.69,.97,cos(rows))*(1.-smoothstep(.65,3.,fwidth(rows)));
-    float tips=texture2D(map,vec2(winding.x*.29,winding.y*.072)).r;
-    vec3 straw=mix(vec3(.12,.185,.026),vec3(.32,.272,.059),smoothstep(.36,.74,cropAge));
-    diffuseColor.rgb=mix(diffuseColor.rgb,straw,.257)*(.5+.79*tips);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.031,.047,.044),.47*riceFurrow);
-    vec2 parcel=floor(winding*vec2(.041,.057));
+    vec2 tile=winding*vec2(.077,.056);
+    vec2 parcel=floor(tile);
     float harvest=fract(dot(parcel,vec2(.618,.373)));
-    diffuseColor.rgb*=mix(vec3(.52,.94,.76),vec3(1.32,1.06,.64),harvest);
-    float channel=1.-smoothstep(.008,.031,abs(line.y-.041-.016*cropAge));
-    float waterFill=max(channel,smoothstep(.86,.98,harvest))*(1.-bund);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.08,.119,.161),.46*waterFill);
-    diffuseColor.rgb*=.57+.43*smoothstep(.016,.31,plot.y+tips*.17);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.092,.065,.038),.59*bund);`)
+    vec2 line=abs(fract(tile)-.5);
+    float rim=.5-max(line.x,line.y);
+    float bund=1.-smoothstep(.003,.014+fwidth(rim),rim);
+    float channel=1.-smoothstep(.004,.016+fwidth(rim),abs(rim-.029));
+    float cropAge=texture2D(map,winding*.062).r;
+    float rows=(winding.y+(.16+.27*harvest)*winding.x)*9.2+.34*sin(winding.x*.73)+1.31*cropAge;
+    float riceFurrow=smoothstep(.47,.96,cos(rows))*(1.-smoothstep(.64,2.94,fwidth(rows)));
+    float tips=texture2D(map,winding*vec2(.21,.85)).r;
+    float grain=texture2D(map,plot.xz*1.46).r;
+    float age=smoothstep(.24,.79,harvest*.68+.32*cropAge);
+    vec3 shoots=mix(vec3(.073,.286,.045),vec3(.424,.372,.071),age);
+    shoots*=.65+.61*tips+.49*(grain-.5)*detail;
+    float waterFill=max(channel*.78,riceFurrow*.56)*detail;
+    vec3 crop=mix(shoots,vec3(.041,.094,.093),waterFill);
+    crop=mix(crop,vec3(.138,.088,.046),bund*detail);
+    diffuseColor.rgb=mix(diffuseColor.rgb,crop,.31+.69*detail);
+    diffuseColor.rgb*=.54+.46*smoothstep(.016,.31,plot.y+tips*.17);`)
+    .replace('#include <opaque_fragment>',`
+      // Light caught by the seed heads, fading under the existing ground mist.
+      outgoingLight+=diffuseColor.rgb*vec3(.58,.52,.24)*detail*(1.-waterFill)*(1.-bund);
+      #include <opaque_fragment>`)
 }
 
 function ditches(shader) {

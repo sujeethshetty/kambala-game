@@ -162,3 +162,28 @@ test('the crown follows a downward water crossing, stays planted and clears on r
   frame(0,.25)
   assert.ok(u.landings.value.every(v=>!v.w))
 })
+
+test('middle rice overlaps the planted edge and tapers into the distant field',()=>{
+  for(const compact of [false,true]){
+    const {scene,bank}=shore()
+    const update=rice(scene,compact)
+    eveningLight(scene,true,compact)
+    update(15,180)
+    const patches=scene.getObjectByName('Middle rice')?.children.filter(p=>p.visible)
+    assert.ok(patches?.length>0 && patches.length<=6,'Bound the active middle distance')
+    const patch=patches.find(p=>Math.abs(p.boundingSphere.center.z-180)<20)
+    assert.ok(patch.isInstancedMesh && patch.geometry.attributes.position.count/3<=8)
+    const rows=Array.from({length:patch.count},(_,i)=>patch.instanceMatrix.array.subarray(16*i,16*i+16))
+    const near=rows.filter(m=>Math.abs(m[12]-3.2)<21)
+    const far=rows.filter(m=>Math.abs(m[12]-3.2)>38)
+    assert.ok(near.length && far.length && rows.every(m=>Math.abs(m[12]-3.2)>16))
+    const height=a=>a.reduce((sum,m)=>sum+m[5],0)/a.length
+    assert.ok(height(near)>1.6*height(far))
+    const shader=compile(bank.FarRice.material)
+    assert.match(shader.fragmentShader,/fwidth\(rows\)/)
+    assert.match(shader.fragmentShader,/fieldDistance/)
+    const version=patch.instanceMatrix.version
+    update(16,190)
+    assert.equal(patch.instanceMatrix.version,version,'The crops must stay in place')
+  }
+})
