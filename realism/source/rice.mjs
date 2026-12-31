@@ -62,8 +62,13 @@ function distant(near) {
   return far
 }
 
-function leaf(breeze,station,compact) {
-  const mat=new THREE.MeshLambertMaterial({name:'Rice blades',vertexColors:true,side:THREE.DoubleSide})
+function leaf(breeze,station,compact,fan=false) {
+  // The fans contain leaves facing many directions. Their shading comes from
+  // the texture and the field light, independent of the supporting plane.
+  const mat=fan?new THREE.MeshBasicMaterial({map:riceFan(),alphaTest:.32,alphaToCoverage:!compact}):
+    new THREE.MeshLambertMaterial({vertexColors:true})
+  mat.name='Rice blades'
+  mat.side=THREE.DoubleSide
   mat.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,{breeze,station,reach:{value:compact?51:72}})
     shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
@@ -98,7 +103,7 @@ function plot(seed,r,i) {
     const tuft=.5+.5*Math.sin(1.79*z+bank*7)*Math.cos(3.35*z)
     return [x,.18,z,(bank?.49:.31)+.34*tuft]
   }
-  if(row===17 || row===18 || r()<.056)return null
+  if(r()<.025)return null
   const x=9.22+.376*row+.105*Math.sin(.34*z+side)+.084*(r()-.5)
   if(Math.abs(x-11.2-.62*Math.sin(z*.249))<.57+.09*Math.cos(.65*z))return null
   return [3.2+side*x,-.069,z,1]
@@ -117,7 +122,7 @@ function sow(shape,material,seed,r) {
     const parcel=Math.sin(.49*x+.137*z)+.68*Math.cos(.297*z-.32*x)
     const age=.05+.77*THREE.MathUtils.smoothstep(parcel,-1.17,1.22)+.18*r()
     const height=h*(.486+.50*r()+.52*age)
-    const spread=h*(.627+.316*r())
+    const spread=h*((h===1?.887:.627)+.316*r())
     dummy.position.set(x,y,z)
     dummy.rotation.y=r()*Math.PI*2
     dummy.scale.set(spread,height,spread)
@@ -171,38 +176,74 @@ function lowlands(scene,compact) {
   scene.add(field)
 }
 
-// Between the detailed rows and distant parcels, six blades share a root.
-function middleRice(scene,material,compact,random){
-  const blades=new THREE.BufferGeometry(),points=[],colours=[]
-  for(let j=0;j<6;j++){
-    const a=j*2.4,x=Math.cos(a),z=Math.sin(a)
-    points.push(-.084*z,0,.084*x,.084*z,0,-.084*x,.35*x,.61+.041*j,.35*z)
-    colours.push(.15,.26,.074,.23,.36,.095,.97,1,.38)
+// Filter a stand of slender leaves together as they recede below pixel size.
+function riceFan(){
+  const size=128,pixels=new Uint8Array(size*size*4)
+  // Mip filtering also averages the RGB of transparent pixels.
+  const background=[174,167,88,0]
+  for(let i=0;i<pixels.length;i+=4)pixels.set(background,i)
+  for(let i=0;i<94;i++){
+    const root=.12+.76*((i*.618034)%1)
+    const height=size*(.57+.41*((i*.7391)%1))
+    const bend=.13*Math.cos(i*4.7)+.19*(root-.5)
+    const sun=.73+.27*Math.sin(i*2.26)
+    for(let y=0;y<height;y++){
+      const t=y/height
+      const x=Math.floor(size*(root+bend*t*t+.036*t*Math.sin(i)))
+      if(x<1 || x>=size-1)continue
+      const light=sun*(.32+.68*t)
+      const pixel=[255*light,239*light,135*light,255]
+      const offset=(y*size+x)*4
+      pixels.set(pixel,offset)
+      if(t<.91)pixels.set(pixel,offset+4)
+      if(t<.53)pixels.set(pixel,offset-4)
+    }
+  }
+  const texture=new THREE.DataTexture(pixels,size,size)
+  texture.magFilter=THREE.LinearFilter
+  texture.minFilter=THREE.LinearMipmapLinearFilter
+  texture.generateMipmaps=true
+  texture.needsUpdate=true
+  return texture
+}
+
+function crossedFans(){
+  const blades=new THREE.BufferGeometry(),points=[],uv=[]
+  for(let j=0;j<3;j++){
+    const a=j*Math.PI/3,x=.65*Math.cos(a),z=.65*Math.sin(a)
+    points.push(-x,0,-z,x,0,z,x,.93,z,-x,0,-z,x,.93,z,-x,.93,-z)
+    uv.push(0,0,1,0,1,1,0,0,1,1,0,1)
   }
   blades.setAttribute('position',new THREE.Float32BufferAttribute(points,3))
-  blades.setAttribute('color',new THREE.Float32BufferAttribute(colours,3))
+  blades.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
   blades.computeVertexNormals()
+  return blades
+}
+
+function middleRice(scene,material,compact,random){
+  const blades=crossedFans()
   const group=new THREE.Group()
   group.name='Middle rice'
   const steps=compact?42:53
   const pose=new THREE.Object3D(),tint=new THREE.Color()
-  for(let center=0;center<=finishLine;center+=45){
+  // Each strip extends half its length on either side of its centre.
+  for(let center=0;center<finishLine+22.5;center+=45){
     const banks=[-1,1].map(()=>new THREE.InstancedMesh(blades,material,steps*32))
     for(let j=0;j<steps*64;j++){
       const patch=banks[j%2],index=Math.floor(j/2)
       const row=Math.floor(j/(2*steps)),side=j%2?1:-1
-      const z=center+45*((Math.floor(j/2)%steps+random())/steps-.5)
+      const z=center+45*((index%steps+.28+.25*(row%2)+.39*random())/steps-.5)
       const radius=18.6+row*.78+.86*Math.sin(z*.165)+.32*random()
       const x=3.2+side*radius
       const fade=1.-THREE.MathUtils.smoothstep(radius,23,44)
       const age=.5+.29*Math.sin(.41*x+.136*z)+.21*Math.sin(.31*z-.14*x)
-      const height=(.312+.674*fade)*(.718+.252*age+.39*random())
+      const height=(.312+.674*fade)*(.89+.17*age+.19*random())
       pose.position.set(x,-.024,z)
       pose.rotation.y=j*2.4
       pose.scale.set(1,height,1)
       pose.updateMatrix()
       patch.setMatrixAt(index,pose.matrix)
-      patch.setColorAt(index,tint.setRGB(.074+.46*age*age,.37+.19*age,.078))
+      patch.setColorAt(index,tint.setRGB(.069+.288*age*age,.183+.131*age,.069))
     }
     for(const patch of banks){
       patch.layers.set(1)
@@ -228,7 +269,7 @@ export function rice(scene,compact=false) {
   crops.add(sow(shape,material,{z:-13,channel:true},random))
   for(let z=-41;z<finishLine+55;z+=14)crops.add(sow(shape,material,{z,channel:false},random))
   scene.add(crops)
-  const middle=middleRice(scene,material,compact,random)
+  const middle=middleRice(scene,leaf(breeze,station,compact,true),compact,random)
   return (time,z)=>{
     if(!Number.isFinite(time+z))throw RangeError('Invalid paddy view')
     station.value=z

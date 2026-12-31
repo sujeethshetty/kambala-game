@@ -218,11 +218,14 @@ function paddyColour(shader) {
     float waterFill=max(channel*.78,riceFurrow*.56)*detail;
     vec3 crop=mix(shoots,vec3(.041,.094,.093),waterFill);
     crop=mix(crop,vec3(.138,.088,.046),bund*detail);
+    // Shade the ground under the live stems. Reveal parcel boundaries as the blades taper out.
+    float planted=(1.-smoothstep(23.,44.,abs(plot.x-3.2)))*(1.-smoothstep(46.,72.,fieldDistance));
+    crop=mix(crop,vec3(.098,.198,.041)*(.57+.89*tips+.32*(grain-.5)),planted);
     diffuseColor.rgb=mix(diffuseColor.rgb,crop,.31+.69*detail);
     diffuseColor.rgb*=.54+.46*smoothstep(.016,.31,plot.y+tips*.17);`)
     .replace('#include <opaque_fragment>',`
       // Light caught by the seed heads, fading under the existing ground mist.
-      outgoingLight+=diffuseColor.rgb*vec3(.58,.52,.24)*detail*(1.-waterFill)*(1.-bund);
+      outgoingLight+=diffuseColor.rgb*vec3(.58,.52,.24)*detail*(1.-waterFill)*(1.-bund)*(1.-planted);
       #include <opaque_fragment>`)
 }
 

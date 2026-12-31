@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import {floodedTrack,disturb} from '../realism/source/paddy.mjs'
 import {eveningLight} from '../realism/source/evening.mjs'
 import {rice} from '../realism/source/rice.mjs'
+import {finishLine} from '../realism/source/heat.mjs'
 
 function shore(){
   const scene=new THREE.Scene()
@@ -163,6 +164,31 @@ test('the crown follows a downward water crossing, stays planted and clears on r
   assert.ok(u.landings.value.every(v=>!v.w))
 })
 
+// Check the crop beyond the irrigation ditch in metre-wide strips on both banks.
+function coverage(group,inner,outer){
+  const banks=[new Set(),new Set()]
+  for(const patch of group.children){
+    const matrix=patch.instanceMatrix.array
+    for(let i=0;i<patch.count;i++){
+      const x=matrix[16*i+12]-3.2,z=matrix[16*i+14]
+      if(Math.abs(x)<inner || Math.abs(x)>outer || z<0 || z>=finishLine)continue
+      banks[Number(x>0)].add(Math.floor(z))
+    }
+  }
+  return banks.map(bank=>bank.size)
+}
+
+for(const compact of [false,true])test('rice covers both sides through the finish, compact='+compact,()=>{
+  const {scene}=shore()
+  const move=rice(scene,compact)
+  move(29,finishLine)
+  const full=[finishLine,finishLine]
+  assert.deepEqual(coverage(scene.getObjectByName('Rice'),15.35,16.2),full,'Missing planted rows')
+  const middle=scene.getObjectByName('Middle rice')
+  assert.deepEqual(coverage(middle,21,30),full,'Middle plots end before the finish')
+  assert.ok(middle.children.some(p=>p.visible && p.boundingBox.max.z>finishLine))
+})
+
 test('middle rice overlaps the planted edge and tapers into the distant field',()=>{
   for(const compact of [false,true]){
     const {scene,bank}=shore()
@@ -174,15 +200,30 @@ test('middle rice overlaps the planted edge and tapers into the distant field',(
     assert.ok(total>0 && total<=6*64*(compact?42:53),'Bound the active middle distance')
     const patch=patches.find(p=>Math.abs(p.boundingSphere.center.z-180)<20)
     assert.ok(patch.isInstancedMesh && patch.geometry.attributes.position.count/3<=8)
+    const fan=patch.material.map
+    assert.ok(fan?.generateMipmaps && fan.minFilter===THREE.LinearMipmapLinearFilter)
+    assert.ok(patch.material.alphaTest>0 && patch.geometry.attributes.uv)
+    const {data}=fan.image
+    for(let i=0;i<data.length;i+=4){
+      if(!data[i+3])assert.ok(data[i+1]>0,'Transparent texels darken the rice in smaller mip levels')
+    }
+    assert.ok(patches.every(p=>p.material.map===fan),'Share the same filtered blades across all plots')
+    const wind=compile(patch.material).uniforms.breeze
+    assert.equal(wind,compile(scene.getObjectByName('Rice').children[0].material).uniforms.breeze)
     const rows=Array.from({length:patch.count},(_,i)=>patch.instanceMatrix.array.subarray(16*i,16*i+16))
     const near=rows.filter(m=>Math.abs(m[12]-3.2)<21)
     const far=rows.filter(m=>Math.abs(m[12]-3.2)>38)
     assert.ok(near.length && far.length && rows.every(m=>Math.abs(m[12]-3.2)>16))
     const height=a=>a.reduce((sum,m)=>sum+m[5],0)/a.length
     assert.ok(height(near)>1.6*height(far))
+    // Adjacent hills of rice should meet above the lowland surface.
+    const tips=patch.geometry.attributes.position
+    const reach=Math.max(...Array.from({length:tips.count},(_,i)=>Math.hypot(tips.getX(i),tips.getZ(i))))
+    assert.ok(2*reach>.78,'Tufts cannot span the distance between rows')
     const shader=compile(bank.FarRice.material)
     assert.match(shader.fragmentShader,/fwidth\(rows\)/)
     assert.match(shader.fragmentShader,/fieldDistance/)
+    assert.match(shader.fragmentShader,/planted/,'Far parcel boundaries show through the planted rows')
     const version=patch.instanceMatrix.version
     update(16,190)
     assert.equal(patch.instanceMatrix.version,version,'The crops must stay in place')
