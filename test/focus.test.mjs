@@ -20,6 +20,8 @@ test('low omits bloom and lens blur, reduced motion suppresses movement on every
     try{
       assert.equal(renderer.passes.length,tier==='low'?1:2)
       const grade=renderer.passes.at(-1)
+      assert.equal(grade.material.fragmentShader.includes('smoothEdges(color)'),tier!=='high',
+        'Only the cameras without multisampling need edge filtering')
       const camera=new PerspectiveCamera()
       Object.assign(camera.userData,{focus:9,rush:1})
       lens.focus(camera)
@@ -32,5 +34,28 @@ test('low omits bloom and lens blur, reduced motion suppresses movement on every
       lens.dispose()
     }
     assert.deepEqual(renderer.passes,[])
+  }
+})
+
+test('the tracking blur follows the course in camera space and skips low settings',()=>{
+  for(const tier of ['high','low']){
+    const renderer={shadowMap:{},setEffects(passes){this.passes=passes}}
+    const lens=photography(renderer,{tier})
+    const camera=new PerspectiveCamera(36,16/9,.1,668)
+    camera.userData.focus=9
+    try{
+      const grade=renderer.passes.at(-1)
+      if(tier==='low'){
+        assert.doesNotMatch(grade.material.fragmentShader,/trackAxis/)
+        continue
+      }
+      camera.position.set(-8,3,0)
+      camera.lookAt(0,3,0)
+      camera.updateMatrixWorld()
+      lens.focus(camera)
+      assert.ok(Math.abs(grade.uniforms.toWorld.value.elements[2])>.99)
+      assert.match(grade.material.fragmentShader,/trackAxis/)
+      assert.doesNotMatch(grade.material.fragmentShader,/normalize\(off/,'Radial streaks in a side pan')
+    }finally{lens.dispose()}
   }
 })

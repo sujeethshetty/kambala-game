@@ -10,19 +10,15 @@ function breakup() {
   const noise=new THREE.Data3DTexture(pixels,64,64,64)
   noise.format=THREE.RedFormat
   noise.wrapS=noise.wrapT=noise.wrapR=THREE.RepeatWrapping
-  noise.minFilter=noise.magFilter=THREE.LinearFilter
+  noise.magFilter=THREE.LinearFilter
+  noise.minFilter=THREE.LinearMipmapLinearFilter
+  noise.generateMipmaps=true
   noise.needsUpdate=true
   return noise
 }
 
-function film(normals,noise,water) {
-  // The two fans at each contact stretch in their own coordinates as the hoof lifts.
-  return new THREE.ShaderMaterial({
-    side:THREE.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,
-    uniforms:{sunAxis:water?.sunDirection??{value:new THREE.Vector3(-.23,.08,.97)},
-      clayTint:water?.waterColor??{value:new THREE.Color(0x775031)},ripples:{value:normals},fine:{value:noise},filmStrength:{value:new Float32Array(40)},
-      releaseStrength:{value:new Float32Array(40)}},
-    vertexShader:`varying vec2 sheet; varying vec3 eye,surface;
+function filmVertex() {
+  return `varying vec2 sheet; varying vec3 eye,surface;
       uniform float filmStrength[40],releaseStrength[40];
       varying float density,release;
       void main(){
@@ -37,7 +33,17 @@ function film(normals,noise,water) {
         float opacity=mix(filmStrength[slot],releaseStrength[slot],release);
         density=reach*opacity*smoothstep(.047,.112,position.y);
         gl_Position=projectionMatrix*p;
-      }`,
+      }`
+}
+
+function film(normals,noise,water) {
+  // The two fans at each contact stretch in their own coordinates as the hoof lifts.
+  return new THREE.ShaderMaterial({
+    side:THREE.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true,
+    uniforms:{sunAxis:water?.sunDirection??{value:new THREE.Vector3(-.23,.08,.97)},
+      clayTint:water?.waterColor??{value:new THREE.Color(0x775031)},ripples:{value:normals},fine:{value:noise},filmStrength:{value:new Float32Array(40)},
+      releaseStrength:{value:new Float32Array(40)}},
+    vertexShader:filmVertex(),
     fragmentShader:`varying vec2 sheet; varying vec3 eye,surface;
       uniform sampler2D ripples;
       uniform vec3 sunAxis,clayTint;
@@ -69,7 +75,7 @@ function film(normals,noise,water) {
         float tearOut=1.-smoothstep(.16,.68,thin*(.42*grain+.32*vein+.49*tear));
         // Sediment stays thick at the base and breaks into bright flecks at the lip.
         tint=mix(tint,clayTint*vec3(.46,.37,.31),release*(1.-thin)*.72);
-        tint+=release*vec3(.31,.17,.06)*thin*(.33+foam+rim);
+        tint+=vec3(.89,.59,.34)*(.38+.62*thin)*(.18+foam+.81*rim+.72*back);
         float alpha=density*trim*edge*(.66+.21*grazing+.12*rim+.19*release)*tearOut;
         gl_FragColor=vec4(tint,alpha);
         #include <tonemapping_fragment>
@@ -78,10 +84,10 @@ function film(normals,noise,water) {
   })
 }
 
-function mist(noise) {
+function mist(noise,sun) {
   // Each small moving volume represents the subpixel droplets around a spray jet.
   const mat=new THREE.ShaderMaterial({
-    transparent:true,depthWrite:false,uniforms:{chop:{value:noise}},
+    transparent:true,depthWrite:false,uniforms:{chop:{value:noise},sunAxis:sun},
     vertexShader:`varying vec3 at,eye,outward;
       varying float age;
       void main(){
@@ -95,18 +101,21 @@ function mist(noise) {
       }`,
     fragmentShader:`varying vec3 at,eye,outward;
       varying float age;
+      uniform vec3 sunAxis;
       uniform highp sampler3D chop;
       void main(){
         vec3 n=normalize(outward);
-        float a=texture(chop,at*.116+vec3(.163*age,0.,0.)).r;
-        float b=texture(chop,at*.518+vec3(.017*a,.103*age,0.)).r;
-        float c=texture(chop,at*1.79-.328*age).r;
-        float noise=smoothstep(.265,.802,a*.413+b*.874+c*.569-.41);
+        float a=texture(chop,at*.047+vec3(.063*age,0.,0.)).r;
+        float b=texture(chop,at*.156+vec3(.017*a,.103*age,0.)).r;
+        float c=texture(chop,at*.493-.18*age).r;
+        float noise=smoothstep(.28,.77,a*.49+b*.32+c*.19);
         float density=max(0.,dot(n,normalize(eye)));
-        float alpha=density*density*noise*(1.-smoothstep(.18,.77,age));
-        vec3 tint=mix(vec3(.128,.056,.022),vec3(.582,.331,.168),.18+b*.76);
-        float light=.83+.18*n.y+.34*c;
-        gl_FragColor=vec4(tint*light,.103*alpha);
+        float alpha=density*density*noise*(1.-smoothstep(.24,.86,age));
+        vec3 sun=mat3(viewMatrix)*sunAxis;
+        float back=smoothstep(-.4,.96,dot(-normalize(eye),sun));
+        vec3 tint=mix(vec3(.41,.173,.067),vec3(.83,.683,.514),smoothstep(.04,.42,age));
+        float light=.59+.35*dot(n,sun)+.39*c+back*.81;
+        gl_FragColor=vec4(tint*light,.136*alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -121,12 +130,46 @@ function mist(noise) {
   return clouds
 }
 
-function droplets(name,clay) {
-  const color=clay?0x865035:0xb3784d
-  const mat=new THREE.MeshStandardMaterial({color,roughness:clay?.52:.27,envMapIntensity:.52,
-    transparent:!clay,opacity:clay?1:.389,depthWrite:clay})
-  const shape=new THREE.IcosahedronGeometry(1)
-  if(!clay)shape.setAttribute('normal',shape.attributes.position.clone())
+// Project the droplet's velocity into the image. Keep subpixel beads soft
+// and attenuate their coverage instead of losing them between samples.
+export function beadLight(sun) {
+  if(!sun?.value?.isVector3)throw TypeError('Missing spray light direction')
+  const mat=new THREE.MeshBasicMaterial({color:0xb3784d,transparent:true,opacity:.41,depthWrite:false,fog:false})
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.sunAxis=sun
+    const varying='varying vec2 bead; varying vec4 lightCover;\n'
+    shader.vertexShader=varying+'uniform vec3 sunAxis;\n'+shader.vertexShader
+      .replace('#include <project_vertex>',`
+        vec4 mvPosition=modelViewMatrix*instanceMatrix[3];
+        vec3 velocity=mat3(modelViewMatrix)*instanceMatrix[1].xyz;
+        float radius=instanceMatrix[0].x;
+        float size=max(radius,-mvPosition.z*.0016/projectionMatrix[1][1]);
+        vec2 along=velocity.xy/max(length(velocity.xy),.000001);
+        vec2 across=vec2(along.y,-along.x);
+        bead=position.xy;
+        mvPosition.xy+=size*(across*bead.x+along*bead.y)+velocity.xy*bead.y;
+        vec3 sun=mat3(viewMatrix)*sunAxis;
+        float back=smoothstep(-.45,.94,dot(normalize(mvPosition.xyz),sun));
+        vec2 highlight=vec2(dot(sun.xy,across),dot(sun.xy,along))*.57;
+        lightCover=vec4(back,radius/max(size,.000001),highlight);
+        gl_Position=projectionMatrix*mvPosition;`)
+    shader.fragmentShader=varying+shader.fragmentShader
+      .replace('#include <opaque_fragment>',`
+        float edge=dot(bead,bead);
+        diffuseColor.a*=lightCover.y*(1.-smoothstep(.14,1.,edge));
+        vec2 spot=bead-lightCover.zw;
+        float glint=1.-smoothstep(.004,.139,dot(spot,spot));
+        float close=1.-smoothstep(.12,.72,fwidth(bead.x)+fwidth(bead.y));
+        float shine=mix(.33+.72*edge,.036+edge*edge+glint*2.47,close);
+        outgoingLight+=vec3(1.,.824,.621)*(shine+.91*lightCover.x)*vColor.r;
+        #include <opaque_fragment>`)
+  }
+  return mat
+}
+
+function droplets(name,clay,sun=null) {
+  const mat=clay?new THREE.MeshStandardMaterial({color:0x865035,roughness:.52,envMapIntensity:.52}):beadLight(sun)
+  const shape=clay?new THREE.IcosahedronGeometry(1):new THREE.PlaneGeometry(2,2)
   const drops=new THREE.InstancedMesh(shape,mat,40*(clay?26:244))
   // Compile the instanced colour path before the first hoof lands.
   drops.setColorAt(0,new THREE.Color())
@@ -192,12 +235,12 @@ function plume(hit,clouds,pose,tint) {
     const d=hit.drops[j]
     const t=hit.age-d.delay-(d.lift?hit.release:0)
     if(t<=0 || t>.78)continue
-    const lift=.53*d.vy*hit.scale*(d.lift?hit.drag:1)
+    const lift=Math.min(5.83,.89*d.vy*hit.scale*(d.lift?hit.drag:1))
     const h=t*(lift-4.905*t)
     const drift=hit.scale*(-Math.expm1(-1.82*t))/1.82
     const x=hit.x+side*d.vx*drift
     if(h<=0 || Math.abs(x)>2.65)continue
-    const r=Math.min(1,h*9)*(.096+.269*t)*(.711+.52*d.tint)*hit.scale
+    const r=Math.min(1,h*9)*(.093+.392*t)*(.711+.52*d.tint)*hit.scale
     pose.makeScale(1.36*r,.87*r,1.62*r)
     pose.elements[4]=side*.16*d.vx*r
     pose.elements[6]=.132*d.vz*r
@@ -226,10 +269,12 @@ function scatter(hit,water,earth,pose,tint,rings) {
     const height=t*(lift-4.905*t)
     const r=d.size*hit.scale*Math.min(1,height*55)*(d.lift?1.25*hit.drag:1)
     const drops=d.clay?earth:water
-    pose.makeScale(r,r*(1+.16*Math.abs(lift-9.81*t)),r)
-    pose.elements[4]=side*d.vx*r*.14
-    pose.elements[6]=d.vz*r*.13
+    pose.makeScale(r,r*.18*(lift-9.81*t),r)
+    const streak=r*.18*hit.scale*Math.exp(-drag*t)
+    pose.elements[4]=side*d.vx*streak
+    pose.elements[6]=(d.vz+(d.lift?-2.43*hit.drag:hit.push))*streak
     if(d.clay){
+      pose.elements[6]=d.vz*r*.13
       const a=d.vy+(12+6*d.vx)*t
       pose.elements[0]=r*Math.cos(a)
       pose.elements[1]=r*Math.sin(a)
@@ -298,7 +343,7 @@ function seek(team,mark,hit,slot,time,speed) {
   hit.drag=1
 }
 
-function contacts(events,previous,soles,team,time,dt,reset) {
+function contacts(events,previous,soles,team,time,dt,reset,marks) {
   const lane=team.x===0?0:10
   for(let i=0;i<10;i++){
     const foot=soles[lane+i],last=previous[i]
@@ -324,7 +369,9 @@ function contacts(events,previous,soles,team,time,dt,reset) {
       hit.release=time-dt*(foot.y-.071)/rise-hit.born
       hit.drag=(hind?1.08:.91)+.19*(team.resistance??.5)+.09*Math.min(1,rise/(dt*5))
     }
-    last.set(foot.x,foot.y,foot.z,reset?0:last.w)
+    // Continue the same four-stride cycle that seek reconstructed.
+    if(reset)last.w=Math.floor(team.phase-marks[i][2]+(i<8?.026:.031))+1
+    last.set(foot.x,foot.y,foot.z,last.w)
   }
 }
 
@@ -363,7 +410,8 @@ export function sprayMesh(marks,ripples,water=undefined,low=false) {
   const strength=filmLayer.uniforms.filmStrength.value
   const release=filmLayer.uniforms.releaseStrength.value
   const mesh=new THREE.Mesh(geometry(),[filmLayer,wake])
-  const beads=droplets('Water beads',false),clods=droplets('Clods',true),clouds=low?null:mist(noise)
+  const sun=filmLayer.uniforms.sunAxis
+  const beads=droplets('Water beads',false,sun),clods=droplets('Clods',true),clouds=low?null:mist(noise,sun)
   const pose=new THREE.Matrix4(),tint=new THREE.Color()
   const {position:p,normal}=mesh.geometry.attributes
   normal.setUsage(THREE.DynamicDrawUsage)
@@ -382,7 +430,7 @@ export function sprayMesh(marks,ripples,water=undefined,low=false) {
     distance=team.distance
     ripplesAtRest.start(team)
     if(!mesh.visible)return
-    if(water)contacts(events,previous,water.soles.value,team,time,dt,reset)
+    if(water)contacts(events,previous,water.soles.value,team,time,dt,reset,marks[owner])
     for(const drops of particles)drops.count=0
     p.array.fill(0)
     strength.fill(0)

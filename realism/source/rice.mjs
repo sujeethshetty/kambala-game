@@ -142,12 +142,19 @@ function lowlands(scene,compact) {
   scene.traverse(obj=>{if(obj.material?.name==='FarRice')blocks.push(obj)})
   if(!blocks.length)throw Error('No rice parcels in the field')
   for(const old of blocks)old.visible=false
-  const land=new THREE.PlaneGeometry(460,finishLine+354,compact?118:236,compact?188:376)
+  const land=compact?new THREE.PlaneGeometry(460,finishLine+354,118,188):
+    new THREE.PlaneGeometry(300,finishLine+234,150,267)
   land.rotateX(-Math.PI/2)
   const {position,uv}=land.attributes
   const colors=new THREE.BufferAttribute(new Float32Array(position.count*3),3)
   for(let i=0;i<position.count;i++){
-    const x=position.getX(i),z=position.getZ(i)+finishLine/2
+    let x=position.getX(i),z=position.getZ(i)
+    // Retain two-metre spacing near the track, expanding towards the horizon.
+    if(!compact){
+      x+=Math.sign(x)*80*Math.max(0,(Math.abs(x)-46)/104)**2
+      z+=Math.sign(z)*60*Math.max(0,(Math.abs(z)-finishLine/2-24)/93)**2
+    }
+    z+=finishLine/2
     const wave=Math.sin(.193*x+.177*z)+.57*Math.sin(.74*x-.437*z)
     const offset=Math.max(Math.abs(x)+.62*wave-16,-z-16,z-finishLine-11)
     const lift=THREE.MathUtils.smoothstep(offset,-.8,4.02)

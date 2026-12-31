@@ -40,16 +40,17 @@ function lensMotion(){
       if(track && (lateral>.27 || world.y>.63))return color;
       vec2 pixel=1./vec2(textureSize(tDiffuse,0));
       vec2 off=coord-.5;
-      float edge=smoothstep(.314,.489,abs(off.x));
-      float nearBank=(1.-smoothstep(4.,12.,-p.z))*edge;
-      float distant=.54*smoothstep(32.,84.,-p.z);
-      if(nearBank+distant<.01)return color;
-      vec2 reach=pixel*motion*(distant+nearBank*6.);
-      vec2 along=normalize(off+vec2(.0001,0.));
-      vec2 a=reach*along,b=reach*vec2(-along.y,along.x)*(.23+distant);
+      // Project a short length of the course onto the image at this depth.
+      // A side pan crosses the frame while a chase expands from the horizon.
+      vec3 trackAxis=vec3(toWorld[0].z,toWorld[1].z,toWorld[2].z);
+      vec2 travel=(trackAxis.xy/viewSpan+off*trackAxis.z)/max(.5,-p.z);
+      vec2 a=clamp(travel*.056,-8.*pixel,8.*pixel)*motion;
+      if(dot(a/pixel,a/pixel)<.0225)return color;
+      vec2 b=a*.46;
       vec3 soft=texture2D(tDiffuse,coord-a).rgb+texture2D(tDiffuse,coord+a).rgb;
       soft+=texture2D(tDiffuse,coord-b).rgb+texture2D(tDiffuse,coord+b).rgb;
-      color=mix(color,.25*soft,.76);
+      color=mix(color,.25*soft,.79);
+      float nearBank=(1.-smoothstep(4.,12.,-p.z))*smoothstep(.314,.489,abs(off.x));
       if(nearBank<.21 || off.y>0.)return color;
       // Fleeting drops along the near edge refract the bank behind them.
       vec2 cell=(coord+vec2(-sign(off.x)*.17,.086)*raceClock)/(pixel*79.);
@@ -61,7 +62,23 @@ function lensMotion(){
     }`
 }
 
-function printPass(low) {
+// Resolve thin fronds and rails in the existing grade on non-MSAA displays.
+function compactEdges() {
+  return `vec3 smoothEdges(vec3 color){
+      vec2 px=1./vec2(textureSize(tDiffuse,0));
+      vec3 left=texture2D(tDiffuse,coord-vec2(px.x,0.)).rgb;
+      vec3 right=texture2D(tDiffuse,coord+vec2(px.x,0.)).rgb;
+      vec3 up=texture2D(tDiffuse,coord+vec2(0.,px.y)).rgb;
+      vec3 down=texture2D(tDiffuse,coord-vec2(0.,px.y)).rgb;
+      vec3 mean=(left+right+up+down)*.25;
+      vec3 luma=vec3(.213,.715,.072);
+      float contrast=abs(dot(mean-color,luma))/(.049+dot(mean+color,luma));
+      float thin=.47*smoothstep(.075,.48,contrast);
+      return mix(color,min(mean,vec3(1.)+color),thin);
+    }`
+}
+
+function printPass(low,compact) {
   const grade=new ShaderPass({
     name:'Coastal dusk',
     uniforms:{motion:{value:0},raceClock:{value:0},toWorld:{value:new Matrix4()},
@@ -75,10 +92,12 @@ function printPass(low) {
       varying vec2 coord;
       ${contactShadows(low?6:12)}
       ${low?'':lensMotion()}
+      ${compact?compactEdges():''}
       void main(){
         vec3 p=viewPoint(coord);
         vec3 color=texture2D(tDiffuse,coord).rgb;
         float occlusion=ambient(p);
+        ${compact?'color=smoothEdges(color);':''}
         ${low?'':'if(motion>0.)color=moveEdges(p,color);'}
         color*=occlusion;
         float luma=dot(color,vec3(.2126,.7152,.0722));
@@ -115,7 +134,7 @@ function highlights() {
 export function photography(renderer,quality={tier:'high'}) {
   if(!renderer?.setEffects || !renderer.shadowMap)throw TypeError('Missing HDR renderer')
   const low=quality.tier==='low'
-  const grade=printPass(low)
+  const grade=printPass(low,quality.tier!=='high')
   const bloom=low?null:highlights()
   renderer.toneMapping=ACESFilmicToneMapping
   renderer.toneMappingExposure=.96

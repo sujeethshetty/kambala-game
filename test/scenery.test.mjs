@@ -67,9 +67,16 @@ for(const compact of [false,true])test('open paddy and award architecture on '+(
   const show=await createShow(load,quality)
   const {scene}=show.start(startHeat(),null,16/9)
   clearOpening(scene)
+  assert.match(scene.getObjectByName('Sky').material.fragmentShader,/fwidth\(p\)/,
+    'Cloud octaves should fade at the pixel limit')
+  const roof=scene.getObjectByName('Festival awnings').children[0].children[0]
+  const {flex}=roof.geometry.attributes
+  assert.ok(flex && roof.customDepthMaterial,'Wind needs to reach the awning and its shadow')
+  assert.ok(flex.getX(0)>.3 && flex.getX(5)===0 && flex.getX(7)===0,'Pin the cloth at the eave and ridge')
   clearBank(scene,'Start_bank',0)
   clearBank(scene,'Finish_bank',finishLine)
   assert.ok(scene.getObjectByName('Near fronds')?.count>0)
+  checkWaterline(show)
   const award=show.update(raceTime+2,16/9).scene
   assert.equal(award.getObjectByName('Hanging brass lamps')?.count,4)
   assert.equal(award.getObjectByName('Carved timber pillars')?.count,4)
@@ -83,6 +90,41 @@ for(const compact of [false,true])test('open paddy and award architecture on '+(
   }
   assert.ok(award.getObjectByName('Flower chains')?.count>170,'No hand tied flowers along the canopy')
   assert.ok(award.getObjectByName('Leaf festoons')?.isInstancedMesh)
+})
+
+function checkWaterline(show){
+  const fallen=Object.assign(startHeat(),{time:2.73,status:'disqualified'})
+  fallen.red={x:25,speed:11.25}
+  for(const aspect of [1,4/3,1.69,1024/600,16/9,844/390]){
+    for(const after of [0,.12,.31,1.12]){
+      const {camera}=show.game(fallen,after,aspect)
+      const edge=new Vector3(0,-1,-1).unproject(camera)
+      assert.ok(edge.y>.071,'Fall camera clipped the water at aspect '+aspect+' after '+after)
+    }
+  }
+}
+
+test('the full camera skips a trailing team, then restores it when looking back',async()=>{
+  const show=await createShow(load,undefined,true)
+  const game=startHeat()
+  game.time=18
+  game.red.x=172
+  game.blue.x=144
+  const {scene}=show.game(game,0,16/9,'Chase')
+  const seat=scene.getObjectByName('Spectators').children
+  for(const far of seat.filter(o=>!o.layers.isEnabled(0))){
+    const near=seat.find(o=>o.layers.isEnabled(0) && o.geometry.attributes.position===far.geometry.attributes.position)
+    assert.ok(near && near.geometry.attributes.normal===far.geometry.attributes.normal,
+      'A change of detail must preserve the pose and lighting')
+    assert.ok(far.geometry.index.count<.6*near.geometry.index.count,'Distant fans still use full meshes')
+    assert.ok(far.geometry.index.array.every(index=>index<near.geometry.attributes.position.count))
+  }
+  const rival=scene.getObjectByName('Indigo_lead').parent
+  assert.equal(rival.visible,false)
+  show.game(game,0,16/9,'Head-on')
+  assert.equal(rival.visible,true)
+  show.start(game,null,16/9)
+  assert.equal(rival.visible,true)
 })
 
 test('the finish bank and the last spectator seats follow the race distance',async()=>{

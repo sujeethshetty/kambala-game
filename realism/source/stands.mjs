@@ -180,7 +180,7 @@ function berms(scene,data) {
 }
 
 function fabric(width,side,length) {
-  const p=[],c=[],index=[]
+  const p=[],c=[],index=[],flex=[]
   const panels=72
   const strips=[[-1.54,-.316],[-1.54,-.267],[-1.54,-.246],[-1.54,-.078],
     [-1.54,-.042],[-1.54,0],[-.77,.106],[0,.471],[.77,.106],[1.54,0],[1.54,-.221]]
@@ -192,6 +192,7 @@ function fabric(width,side,length) {
       const scallop=j<3?-.127*Math.sin(t*Math.PI*12)**2:0
       const sag=-.178*Math.sin(t*Math.PI)**2+.026*Math.cos(t*24*Math.PI)
       p.push(x*side*width,3.121+h+scallop+sag,z)
+      flex.push(Math.max(0,-h-scallop)*1.36)
       const dye=side<0?[.376,.024,.014]:[.025,.068,.185]
       c.push(...(gold?[.845,.417,.07]:dye))
       const k=i*n+j
@@ -201,6 +202,7 @@ function fabric(width,side,length) {
   const shape=new THREE.BufferGeometry()
   shape.setAttribute('position',new THREE.Float32BufferAttribute(p,3))
   shape.setAttribute('color',new THREE.Float32BufferAttribute(c,3))
+  shape.setAttribute('flex',new THREE.Float32BufferAttribute(flex,1))
   shape.setIndex(index)
   shape.computeVertexNormals()
   return shape
@@ -225,7 +227,7 @@ function awning(parent,side,z,len,textile,poles) {
 function clusters(scene,people,r) {
   const group=new THREE.Group()
   group.name='Festival awnings'
-  const cloth=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.94,side:THREE.DoubleSide})
+  const cloth=new THREE.MeshStandardMaterial({name:'Awning',vertexColors:true,roughness:.94,side:THREE.DoubleSide})
   const poles={geometry:new THREE.CylinderGeometry(.035,.051,3.34,10),
     material:new THREE.MeshStandardMaterial({color:0x75441b,roughness:.76})}
   const data={position:[],index:[],color:[],uv:[]}

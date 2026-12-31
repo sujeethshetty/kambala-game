@@ -56,11 +56,20 @@ test('sweat and cloth follow exertion, replay exactly and reset at the line',asy
   const meshes=root.getObjectsByProperty('isSkinnedMesh',true)
   for(const name of ['Buffalo','Weave','Athlete']){
     const shader={...ShaderLib.physical,uniforms:{}}
-    meshes.find(o=>o.material.name===name).material.onBeforeCompile(shader)
+    const material=meshes.find(o=>o.material.name===name).material
+    material.onBeforeCompile(shader)
     assert.ok(shader.uniforms.runTime)
     assert.equal(shader.uniforms.runTime,runTime)
     assert.match(shader.fragmentShader,/splatter/)
-    if(name==='Buffalo')assert.match(shader.fragmentShader,/skylight=.*\*hideEdge;/,'No blue wash at normal incidence')
+    if(name==='Buffalo'){
+      assert.match(shader.fragmentShader,/skylight=.*\*hideEdge;/,'No blue wash at normal incidence')
+      assert.equal(material.clearcoat,0,'A continuous clearcoat makes wet hair look painted')
+      assert.doesNotMatch(shader.fragmentShader,/material\.clearcoat\s*\+=/)
+      assert.match(shader.fragmentShader,/wetCoat=.*mudLoad.*deposit/,'Keep thick clay dull')
+      assert.match(shader.fragmentShader,/roughnessFactor=mix\(.*wetCoat\)/,'Vary roughness with damp hair')
+      assert.match(shader.fragmentShader,/diffuseColor\.rgb\*=.*wetCoat/,'Darken patches of soaked hair')
+    }
+    assert.doesNotMatch(shader.fragmentShader,/floor\(patchUV\)/,'Visible grid of mud spots')
     if(name==='Athlete')assert.match(shader.fragmentShader,/runnels.y\+=.*runTime/)
   }
   const sample=sampleTeam(root)

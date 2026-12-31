@@ -135,7 +135,7 @@ function flexibility(geometry) {
   geometry.setAttribute('flex',new BufferAttribute(bend,1,true))
 }
 
-function fronds(shader,clock) {
+function windBend(shader,clock) {
   shader.uniforms.breeze=clock
   shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
     attribute float flex;
@@ -203,9 +203,11 @@ function ditches(shader) {
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
     vec3 soil=hazeRay+cameraPosition;
     vec2 point=soil.xz;
+    float detail=1.-smoothstep(.024,.176,length(fwidth(point)));
     float undulate=sin(3.21*point.x-2.17*point.y-.69*mistTime);
     float wind=sin(16.*point.x+33.*point.y-3.7*mistTime+2.3*undulate)
       +sin(6.*point.x-17.*point.y+1.9*mistTime+.97*undulate);
+    wind=mix(.29*undulate,wind,detail);
     float gloss=pow(saturate(dot(normalize(hazeRay)*vec3(1.,-1.,1.),normalize(sunAxis+vec3(0.,.084*wind,0.)))),82.);
     float sky=.145+.57*pow(1.-abs(normalize(hazeRay).y),3.);
     vec3 reflectedSky=mix(vec3(.086,.123,.189),vec3(.325,.188,.128),smoothstep(.25,.928,normalize(hazeRay).z));
@@ -229,7 +231,7 @@ function finish(material,field,bank) {
     if(field)air(shader,field)
     if(bank)warmBank(shader,field.bankLamps)
     if(bank && material.name==='Clay')trampledBank(shader)
-    if(field && (material.name==='Palm'||material.name==='Coconut leaves'))fronds(shader,field.time)
+    if(field && sways(material))windBend(shader,field.time)
     if(field && (material.name==='Coconut leaves'||material.name==='Rice blades')){
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
         float leafLight=smoothstep(.04,.88,dot(normalize(hazeRay),sunAxis));
@@ -244,17 +246,21 @@ function finish(material,field,bank) {
   material.customProgramCacheKey=()=>former+' dusk '+material.name+(bank?' bank':field?' field':' stage')
 }
 
+function sways(material){
+  return ['Palm','Coconut leaves','Awning'].includes(material?.name)
+}
+
 export function eveningLight(scene,field=false,compact=false) {
   if(!scene?.isScene)throw TypeError('Expected an outdoor scene or pavilion')
   const water=scene.getObjectByName('Flooded lanes')?.material.uniforms
   if(field && !water?.time)throw Error('Field mist needs the track clock')
   const data=field?{...water,compact,mist:{value:mistVolume()}}:null
   const depth=field?new MeshDepthMaterial({depthPacking:RGBADepthPacking}):null
-  if(depth)depth.onBeforeCompile=shader=>fronds(shader,water.time)
+  if(depth)depth.onBeforeCompile=shader=>windBend(shader,water.time)
   const seen=new Set()
   scene.traverse(node=>{
     const m=node.material
-    if(depth && (m?.name==='Palm'||m?.name==='Coconut leaves')){
+    if(depth && sways(m)){
       flexibility(node.geometry)
       node.customDepthMaterial=depth
     }

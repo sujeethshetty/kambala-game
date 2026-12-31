@@ -33,10 +33,21 @@ function playback({scene,animations}) {
   }
 }
 
-function bakeCheer(crowd,compact) {
+function distantSeats(geometry,simplifier) {
+  const {index,attributes}=geometry
+  const target=Math.floor(index.count/9)*3
+  const [indices]=simplifier.simplify(index.array,attributes.position.array,3,target,.006,['LockBorder','ErrorAbsolute'])
+  return new THREE.BufferAttribute(indices,1)
+}
+
+function bakeCheer(crowd,compact,simplifier) {
   const play=playback(crowd)
   const actors=[]
-  crowd.scene.traverse(o=>{if(o.isSkinnedMesh) actors.push({source:o,frames:[],pose:cheerPose(o,actors.length)})})
+  crowd.scene.traverse(source=>{
+    if(!source.isSkinnedMesh)return
+    const farIndex=simplifier?distantSeats(source.geometry,simplifier):null
+    actors.push({source,farIndex,frames:[],pose:cheerPose(source,actors.length)})
+  })
   if(actors.length!==6)throw Error('The spectator group needs six rigs')
   for(let k=0;k<96;k+=compact?2:1) {
     play(k/16)
@@ -106,6 +117,11 @@ function cheerBank(parent,model,seats,offset,compact) {
   batch.castShadow=batch.receiveShadow=true
   // Layer one is visible to the player but excluded from the water's mirror camera.
   const far=batch.clone()
+  // Share every animated attribute. Only the faces change beyond the reflected rows.
+  if(model.farIndex){
+    far.geometry=new THREE.BufferGeometry().setIndex(model.farIndex)
+    for(const [name,attribute] of Object.entries(geometry.attributes))far.geometry.setAttribute(name,attribute)
+  }
   far.layers.set(1)
   far.castShadow=far.receiveShadow=false
   const local=crowdVolume(batch),distant=crowdVolume(far)
@@ -146,11 +162,10 @@ function cheerBank(parent,model,seats,offset,compact) {
   }
 }
 
-function stands(scene,crowd,placements,compact,teams) {
+function stands(scene,actors,placements,compact,teams) {
   const group=new THREE.Group()
   group.name='Spectators'
   scene.add(group)
-  const actors=bakeCheer(crowd,compact)
   const banks=[]
   const viewers=audience(scene,placements)
   for(let i=0;i<actors.length;i++) {
@@ -169,10 +184,10 @@ function stands(scene,crowd,placements,compact,teams) {
     camera.updateMatrixWorld()
     view.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     // Include the moving cane, the trailing runner and their mirror image.
-    if(compact)for(const team of teams){
+    for(const team of teams){
       bounds.min.set(team.x-3,-3.5,team.z-5.8)
       bounds.max.set(team.x+3,3.5,team.z+2.7)
-      team.root.visible=Math.abs(team.z-z)<8 || view.intersectsBox(bounds)
+      team.root.visible=Math.abs(team.z-z)<(compact?8:14) || view.intersectsBox(bounds)
     }
     for(const actor of actors)actor.source.material.userData.passingTeam.value.set(time,z)
     for(const plants of rice)plants.visible=plants.visible && view.intersectsBox(plants.boundingBox)
@@ -329,10 +344,11 @@ export function previewDistance(t) {
   return (finishLine+6)*(Math.max(0,dt-1.1)+1.1*(u*u*u-.5*u**4))/(raceTime-1.1)
 }
 
-function _track(scene,assets,quality) {
+function _track(scene,assets,quality,simplifier) {
   const field=raceField(scene,assets.Landscape,assets.spray,assets.soil,quality)
   const teams=[assets.Red,assets.Indigo].map(teamRig)
-  const cheer=stands(scene,assets.Crowd,assets.seats,quality.compact,teams)
+  const actors=bakeCheer(assets.Crowd,quality.compact,simplifier)
+  const cheer=stands(scene,actors,assets.seats,quality.compact,teams)
   scene.add(assets.Red.scene,assets.Indigo.scene)
   const blueFirst=[teams[1],teams[0]]
   function grid(team,time,round,title) {
@@ -444,7 +460,7 @@ function view(camera,name,z,time,aspect,prize) {
     'Trophy':[[.91*Math.cos((time-raceTime)*.76),1.49,10.96-.416*(time-raceTime)],[0,1.21,0],trophyLens(time,false)]
   }
   const [eye,aim,fov,clip=.04]=cameras[name]
-  frameView(camera,eye,aim,z,aspect,fov,prize?.04:clip)
+  frameView(camera,eye,aim,z,aspect,fov,prize?.04:clip,name==='Fall')
 }
 
 function strideCamera(camera,name,z,time,speed,team){
@@ -460,8 +476,29 @@ function strideCamera(camera,name,z,time,speed,team){
   camera.position.y+=height*gain
   if(name==='Race'||name==='Chase'||name==='Head-on'){
     camera.fov+=1.45*gain
+    // The widened sprint lens can move the near edge below the flooded track.
+    if(name==='Race' && camera.near>1){
+      const span=Math.tan(THREE.MathUtils.degToRad(camera.fov)/2)
+      const bottom=new THREE.Vector3(0,-span,-1).applyQuaternion(camera.quaternion)
+      camera.near=Math.min(camera.near,(camera.position.y-.11)/-bottom.y)
+    }
     camera.updateProjectionMatrix()
   }
+}
+
+function approachFall(camera,from,state,z,elapsed){
+  if(elapsed>=.51 || camera.userData.reduceMotion)return
+  view(from,'Race',z,state.time,camera.aspect,false)
+  strideCamera(from,'Race',z,state.time,state[state.team].speed,state.team)
+  const follow=1-THREE.MathUtils.smoothstep(elapsed,0,.51)
+  camera.position.lerp(from.position,follow)
+  camera.quaternion.slerp(from.quaternion,follow)
+  camera.near=THREE.MathUtils.lerp(camera.near,from.near,follow)
+  camera.fov=THREE.MathUtils.lerp(camera.fov,from.fov,follow)
+  camera.userData.focus=THREE.MathUtils.lerp(camera.userData.focus,from.userData.focus,follow)
+  camera.userData.rush=from.userData.rush*follow
+  camera.userData.clock=state.time+elapsed
+  camera.updateProjectionMatrix()
 }
 
 function frameView(camera,eye,aim,z,aspect,fov,clip,bank=false) {
@@ -584,10 +621,11 @@ function ceremony(award,quality,surfaces,load,optimizer){
 
 export async function createShow(load,quality={compact:false,shadow:2048,water:1280},streaming=false) {
   if(typeof load!=='function'||typeof streaming!=='boolean')throw TypeError('Missing model loader')
-  // Web builds already contain the simplified models. Raw studio previews still need this step.
-  const optimizer=!streaming && quality.compact && typeof WebAssembly==='object' ?
+  // Compact web builds already contain reduced models. Desktop keeps both seating distances.
+  const simplifier=(!streaming || !quality.compact) && typeof WebAssembly==='object' ?
     (await import('three/addons/libs/meshopt_simplifier.module.js')).MeshoptSimplifier:null
-  if(optimizer)await optimizer.ready
+  if(simplifier)await simplifier.ready
+  const optimizer=quality.compact?simplifier:null
   const assets=await models(load,['Landscape','Crowd','Red','Indigo'],optimizer)
   assets.spray=await load('Contacts.json')
   assets.seats=await load('Seats.json')
@@ -599,7 +637,7 @@ export async function createShow(load,quality={compact:false,shadow:2048,water:1
   award.environmentIntensity=.312
   race.environmentRotation.y=-1.18
   award.environmentRotation.y=-1.18
-  const run=_track(race,assets,quality)
+  const run=_track(race,assets,quality,quality.compact?null:simplifier)
   eveningLight(race,true,quality.compact)
   const prize=ceremony(award,quality,surfaces,load,optimizer)
   if(!streaming)await prize.prepareStage()
@@ -610,6 +648,7 @@ export async function createShow(load,quality={compact:false,shadow:2048,water:1
 }
 
 function views(camera,race,award,run,stage){
+  const approach=camera.clone()
   return {
     prepareStage:stage.prepareStage,
     stageReady:stage.ready,
@@ -641,6 +680,7 @@ function views(camera,race,award,run,stage){
       const t=prize?raceTime+Math.min(6,after-finishHold):state.time+elapsed
       if(prize)stage.play(after-finishHold,state.team)
       view(camera,angle,z,fall?elapsed:t,aspect,prize)
+      if(fall && requested==='Auto' && !state.opponentOut)approachFall(camera,approach,state,z,elapsed)
       if(fall && state.opponentOut)camera.position.x+=6.4
       if(!prize && state.status==='racing')strideCamera(camera,angle,z,t,state[state.team].speed,state.team)
       if(!prize)run.cheer(state.time+elapsed,z,camera)

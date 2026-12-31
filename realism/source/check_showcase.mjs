@@ -194,13 +194,23 @@ function testFall() {
   }
   advanceHeat(game,2.5)
   assert.equal(game.status,'disqualified')
+  const approach=live({...game,status:'racing'}).camera.clone()
   const {scene}=live(game)
   const runner=scene.getObjectByName('Red_runner')
   const splash=scene.getObjectByName('Fall spray')
   assert.ok(splash && !splash.visible)
   assert.ok(splash.material.opacity<=.62,'Opaque mud on impact')
+  assert.equal(splash.geometry.index?.count,6,'Use the round, directional beads for the landing')
   const impact=scene.getObjectByName('Flooded lanes').material.uniforms.impact
   assert.ok(impact && impact.value.z<0,'Water does not track the landing')
+  for(let i=0;i<=32;i++){
+    const {camera}=live(game,i/60)
+    const step=camera.position.distanceTo(approach.position)
+    assert.ok(step<(i===0?.001:.38),'Auto camera jumped '+step+' metres on the kick')
+    assert.ok(camera.quaternion.angleTo(approach.quaternion)<.055)
+    clearNearBank(camera)
+    approach.copy(camera)
+  }
   assert.ok(!scene.children.some(o=>o.geometry?.type==='TorusGeometry'),'Geometric ring on the water')
   for(let i=0;i<55;i++){
     const t=.04*i
@@ -211,6 +221,8 @@ function testFall() {
     const hips=runner.getObjectByName('Hips').getWorldPosition(new Vector3())
     const hit=impact.value
     assert.ok(splash.visible && splash.count>100,'Missing impact spray')
+    const colours=Array.from({length:splash.count},(_,j)=>splash.instanceColor.getX(j))
+    assert.ok(Math.max(...colours)>.8 && Math.min(...colours)<.12,'Landing needs bright water and dark clay')
     assert.ok(Math.abs(hit.z-.23)<.001,'Impact clock is out of sync')
     assert.ok(Math.hypot(hit.x-hips.x,hit.y-hips.z)<.13,'Impact misses the runner')
     assert.ok(Math.hypot(hit.x-splash.position.x,hit.y-splash.position.z)<.001,'Spray missed the wake')
@@ -419,8 +431,9 @@ function testSupporters() {
 
 function testCrowdUpdates() {
   const frame=show.update(4.7,16/9,'Chase')
-  const groups=frame.scene.getObjectByName('Spectators').children.filter(m=>m.visible)
-  const meshes=[...new Set(groups.map(m=>m.geometry))]
+  const groups=frame.scene.getObjectByName('Spectators').children
+  const active=new Set(groups.filter(m=>m.visible).map(m=>m.geometry.attributes.position))
+  const meshes=groups.filter(m=>m.layers.isEnabled(0) && active.has(m.geometry.attributes.position)).map(m=>m.geometry)
   assert.ok(meshes.length>=6)
   for(const geometry of meshes){
     const reference=geometry.clone()
@@ -618,6 +631,20 @@ function testFieldDetail() {
   advanceHeat(g,14)
   live(g)
   assert.equal(time.value,14)
+  testChase(g,scene,plants)
+  assert.ok(churn.value.x>.5 && churn.value.y>.5,'Both teams should churn the standing water')
+  assert.equal(sky.material.uniforms.evening.value,14)
+  assert.ok(!channel.visible && plants.children.filter(p=>p.visible).length<=12,'Distant crops still drawing')
+  advanceHeat(g,36)
+  live(g,0)
+  const fixed=time.value
+  live(g,2)
+  assert.equal(time.value,fixed,'Wind moved during the finish freeze')
+  assert.equal(sky.material.uniforms.evening.value,fixed)
+  testSpray(scene)
+}
+
+function testChase(g,scene,plants){
   const fans=scene.getObjectByName('Spectators')
   const seats=()=>fans.children.reduce((count,batch)=>count+batch.count,0)
   const side=seats()
@@ -645,15 +672,9 @@ function testFieldDetail() {
     'Distant stems receive the same detail as the foreground')
   live(g)
   assert.equal(seats(),side,'View-dependent crowd changed when the same camera returned')
-  assert.ok(churn.value.x>.5 && churn.value.y>.5,'Both teams should churn the standing water')
-  assert.equal(sky.material.uniforms.evening.value,14)
-  assert.ok(!channel.visible && plants.children.filter(p=>p.visible).length<=12,'Distant crops still drawing')
-  advanceHeat(g,36)
-  live(g,0)
-  const fixed=time.value
-  live(g,2)
-  assert.equal(time.value,fixed,'Wind moved during the finish freeze')
-  assert.equal(sky.material.uniforms.evening.value,fixed)
+}
+
+function testSpray(scene){
   const spray=scene.getObjectByName('Spray 0')
   assert.equal(spray.geometry.attributes.uv?.count,spray.geometry.attributes.position.count,'Missing splash coordinates')
   assert.ok(spray.material[0].transparent && !spray.material[0].flatShading)
@@ -665,7 +686,12 @@ function testFieldDetail() {
     assert.ok(Math.abs(new Vector3().fromBufferAttribute(wake,i).length()-1)<1e-5,'Invalid ripple normal')
   }
   const beads=spray.getObjectByName('Water beads')
-  assert.ok(beads?.isInstancedMesh && beads.geometry.attributes.normal.count>=60,'Faceted droplets')
+  assert.ok(beads?.isInstancedMesh && beads.geometry.index.count===6)
+  const shader={...ShaderLib.basic,uniforms:{}}
+  beads.material.onBeforeCompile(shader)
+  assert.match(shader.vertexShader,/velocity\.xy/,'Drops should stretch along their projected flight')
+  assert.match(shader.fragmentShader,/dot\(bead,bead\)/,'Missing round silhouette on the droplet quad')
+  assert.match(shader.fragmentShader,/glint/,'A close bead needs a highlight facing the sun')
   assert.ok(beads.count>100 && beads.count<beads.instanceMatrix.count,'No droplet culling')
 }
 

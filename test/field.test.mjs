@@ -258,3 +258,63 @@ test('a slow plant can still throw a fresh sheet of mud on release',async()=>{
   assert.ok(jet.releaseStrength?.value[2]>.88)
   assert.ok(jet.filmStrength.value[2]<.4)
 })
+
+test('fine spray reaches the flank at a sprint and settles lower at a jog',async()=>{
+  const {sprayMesh}=await import('../realism/source/spray.mjs')
+  const marks=Array.from({length:10},(_,i)=>[.7,-1,i/10,1])
+  const {draw,mesh}=sprayMesh({Red:marks,Indigo:marks},new THREE.Texture())
+  const mist=mesh.getObjectByName('Fine spray')
+  const plume=speed=>{
+    draw(2,{...team(0,2*speed),speed})
+    const heights=Array.from({length:mist.count},(_,i)=>mist.instanceMatrix.array[i*16+13])
+    assert.ok(heights.every(y=>y>.07 && y<2),'Mist escaped the impact zone')
+    return heights.filter(y=>y>.8).length
+  }
+  assert.ok(plume(11)>20,'Missing suspended spray around the flank')
+  assert.equal(plume(5),0)
+})
+
+test('distant plots use a coarser mesh while keeping two metre detail beside the banks',()=>{
+  const {scene}=shore()
+  rice(scene)
+  const field=scene.getObjectByName('Lowland rice').geometry
+  assert.ok(field.index.count/3<90000)
+  const x=[...new Set(Array.from(field.attributes.position.array).filter((_,i)=>i%3===0))]
+  assert.ok(x[0]<-226 && x.at(-1)>233)
+  assert.ok(x.every((v,i)=>Math.abs(v)>35 || v-x[i-1]<2.01))
+})
+
+test('resuming after a seek preserves the previous airborne sheet on the next plant',async()=>{
+  const {sprayMesh}=await import('../realism/source/spray.mjs')
+  const {water}=shore(),u=water.material.uniforms
+  const marks=Array.from({length:10},()=>[.7,0,.3,1])
+  const {mesh,draw}=sprayMesh({Red:marks,Indigo:marks},u.normalSampler.value,u)
+  const strengths=mesh.material[0].uniforms.releaseStrength.value
+  const distance=4.21*1.25
+  u.soles.value.forEach(v=>v.set(.7,.11,0,0))
+  draw(.5,team(0,distance))
+  assert.ok(strengths[0]>.25)
+  u.soles.value[0].y=.05
+  draw(.517,team(0,distance+.187))
+  assert.ok(strengths[0]>.2,'An unrelated live contact erased a replayed splash')
+})
+
+test('the spray uses filtered noise and the same changing sunlight as the water',async()=>{
+  const {sprayMesh}=await import('../realism/source/spray.mjs')
+  const {water}=shore(),u=water.material.uniforms
+  const marks=Array.from({length:10},()=>[.7,0,.3,1])
+  const {mesh}=sprayMesh({Red:marks,Indigo:marks},u.normalSampler.value,u)
+  const mist=mesh.getObjectByName('Fine spray').material.uniforms
+  assert.equal(mist.sunAxis,u.sunDirection)
+  assert.equal(mist.chop.value.generateMipmaps,true)
+  assert.equal(mist.chop.value.minFilter,THREE.LinearMipmapLinearFilter)
+  assert.equal(mesh.material[0].uniforms.fine.value,mist.chop.value)
+})
+
+test('high frequency water highlights fade before ripples shrink below a pixel',()=>{
+  const {water,bank,scene}=shore()
+  eveningLight(scene,true,true)
+  assert.match(water.material.fragmentShader,/fwidth\(p\)/,'Unfiltered reflected sky at grazing angles')
+  assert.match(water.material.fragmentShader,/windRipple/,'The distant surface lost every ripple')
+  assert.match(compile(bank.Leather.material).fragmentShader,/fwidth\(point\)/,'Unfiltered wind ripples in the canals')
+})

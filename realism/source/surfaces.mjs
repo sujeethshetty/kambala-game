@@ -87,19 +87,16 @@ function sunset(raw) {
 // in rest space so it travels with the limb, including on a replay.
 function spatters() {
   return `
-    vec2 patchUV=p*vec2(32.,27.)+.48*vec2(band,soil);
-    vec3 seed=fract(floor(patchUV).xyx*vec3(.1031,.11369,.13787));
-    seed+=dot(seed,seed.yzx+19.19);
-    seed=fract((seed.xxy+seed.yzz)*seed.zyx);
-    float edge=length(fract(patchUV)-(.29+.42*seed.xy));
-    float width=max(.018,length(fwidth(patchUV))*.31);
-    float radius=.078+.144*seed.y;
-    float drop=1.-smoothstep(radius-width,radius+width,edge);
-    float arrival=.71*seed.z+.22*smoothstep(.28,1.48,heights.x);
+    vec2 streak=vec2(p.x+.38*p.y,p.y-.16*p.x);
+    float flecks=texture2D(earth,streak*vec2(1.71,.97)).r;
+    float edge=.71*flecks+.19*broken+.1*band;
+    float width=max(.032,.44*fwidth(edge));
+    float drop=smoothstep(.774-width,.774+width,edge);
+    float arrival=.75*smoothstep(.37,.82,soil)+.19*smoothstep(.28,1.48,heights.x);
     float build=mudLoad*(.67+.33*smoothstep(4.,31.,runTime));
     float splatter=drop*smoothstep(arrival,arrival+.043,build);
-    splatter*=1.-smoothstep(.56+.68*seed.x,1.46,heights.x);
-    deposit=max(deposit,.76*splatter*(1.-smoothstep(.12,.34,width)));`
+    splatter*=1.-smoothstep(.47+.73*band,1.46,heights.x);
+    deposit=max(deposit,.71*splatter);`
 }
 
 function silt(shader,soil,mudLoad) {
@@ -208,14 +205,17 @@ function hideLight(shader) {
     float fur=smoothstep(.14,.88,heights.x)*(1.-deposit);
     normal=normalize(normal+tbn*vec3(coatGrain*vec2(.21,.46)*fur,0.));
     float folds=texture2D(roughnessMap,lay*vec2(3.67,.79)).g;
-    diffuseColor.rgb*=.84+.39*folds;
-    roughnessFactor=clamp(roughnessFactor+.105*(1.-wetLegs)-.158*wetLegs+.124*(folds-.5),.205,.81);`)
+    // Damp hair darkens in clumps. Keep its grain in the reflected light.
+    float wetCoat=mudLoad*(1.-deposit)*smoothstep(.68,.84,.62*folds+.38*band);
+    diffuseColor.rgb*=(.84+.39*folds)*(1.-.19*wetCoat);
+    float hideRoughness=roughnessFactor+.105-.263*wetLegs+.124*(folds-.5);
+    roughnessFactor=mix(clamp(hideRoughness,.35,.81),.385,wetCoat);`)
     .replace('#include <opaque_fragment>',`
     vec3 upWorld=transformDirectionByInverseViewMatrix(normal,viewMatrix);
     float slope=smoothstep(-.24,.96,upWorld.y);
     float grazing=1.-saturate(dot(normal,normalize(vViewPosition)));
     float hideEdge=grazing*grazing*grazing;
-    vec3 skylight=vec3(.018,.023,.031)*slope*hideEdge;
+    vec3 skylight=vec3(.018,.023,.031)*(1.+.48*wetCoat)*slope*hideEdge;
     outgoingLight+=skylight*(1.-.74*deposit);
     #include <opaque_fragment>`)
 }
@@ -385,7 +385,7 @@ function dress(source,surfaces,mudLoad,onStage) {
   const properties={
     FarRice:['Earth',1.6,1.46,0,0], Banner:['Cotton',.54,1.29,0,0],
     Athlete:['Skin',.356,.752,0,0], Silk:['Cotton',.408,1.21,0,0], Wool:['Cotton',1.23,1.18,0,0],
-    Buffalo:['Hide',.948,1.386,.052,.33], Muzzle:['Skin',1.39,1.073,.21,.325],
+    Buffalo:['Hide',.948,1.386,0,0], Muzzle:['Skin',1.39,1.073,.21,.325],
     Skin:['Skin',.32,1.31,0,0], Horn:['Wood',.34,1.04,.11,.294],
     'Hoof wall':['Wood',.697,1.07,.059,.31],
     Clay:['Earth',1.26,1.32,.11,.32], Timber:['Wood',.82,1.35,.12,.33],

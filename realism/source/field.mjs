@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import {floodedTrack,disturb} from './paddy.mjs'
-import {sprayMesh} from './spray.mjs'
+import {beadLight,sprayMesh} from './spray.mjs'
 import {rice} from './rice.mjs'
 import {railFlowers} from './garlands.mjs'
 import {egrets} from './egret.mjs'
@@ -24,9 +24,11 @@ function vapour() {
     }
     float clouds(vec2 p){
       float vapor=0.,weight=.481;
+      float span=length(fwidth(p));
       for(int i=0;i<6;i++){
-        vapor+=weight*noise(p);
+        vapor+=weight*mix(noise(p),.5,smoothstep(.28,1.,span));
         p=mat2(1.66,-1.212,1.212,1.66)*p+vec2(4.4,17.);
+        span*=2.055;
         weight*=.53;
       }
       return vapor;
@@ -59,6 +61,7 @@ function sky(scene,center=0,sunAxis={value:new THREE.Vector3(-.233,.021,.965).no
         vec3 shade=mix(vec3(.031,.041,.092),vec3(.328,.145,.089),low);
         shade+=vec3(.751,.276,.087)*edge*(low+.51/(.58+3.*d));
         c=mix(c,shade,.865*smoothstep(.38,.654,cloud));
+        c=mix(c,vec3(.88,.38,.216),.48*(1.-smoothstep(.018,.168,h)));
         c+=vec3(1.,.525,.163)*(.011/(.014+d*d))*(1.2-.64*cloud);
         c+=vec3(8.3,3.49,1.317)*(1.-smoothstep(.015,.0179,d));
         c=mix(vec3(.062,.039,.051),c,smoothstep(-.063,.013,v.y));
@@ -129,17 +132,14 @@ function splashSeeds(count) {
   })
 }
 
-function impactWater(scene) {
+function impactWater(scene,sun) {
   const seed=splashSeeds(1340)
-  const surface=new THREE.MeshPhongMaterial({specular:0xba824e,shininess:58,transparent:true,opacity:.574,depthWrite:false})
-  const dropShape=new THREE.IcosahedronGeometry(1,0)
-  dropShape.setAttribute('normal',dropShape.attributes.position.clone())
-  const spray=new THREE.InstancedMesh(dropShape,surface,seed.length)
+  const spray=new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2),beadLight(sun),seed.length)
   spray.name='Fall spray'
   spray.setColorAt(0,new THREE.Color())
   spray.instanceColor.setUsage(THREE.DynamicDrawUsage)
   spray.frustumCulled=false
-  const dummy=new THREE.Object3D()
+  const pose=new THREE.Matrix4()
   scene.add(spray)
   const tint=new THREE.Color()
   return ({x,y,z:t})=>{
@@ -152,13 +152,15 @@ function impactWater(scene) {
       if(h<=0)continue
       const drag=drop.mud?.63:1.54
       const r=.15+drop.speed*(-Math.expm1(-drag*u))/drag
-      dummy.position.set(drop.x*r,h,drop.z*r+drop.depth*.86+u*.44)
-      dummy.rotation.set(drop.z*.57,0,-drop.x*.47)
-      dummy.scale.set(1,1+.23*Math.abs(drop.lift-9.81*u),1).multiplyScalar(drop.size)
-      dummy.updateMatrix()
-      spray.setMatrixAt(spray.count,dummy.matrix)
-      const color=drop.mud?0x452a1b:drop.depth>0?0xb78451:0x925835
-      spray.setColorAt(spray.count++,tint.setHex(color).multiplyScalar(.66+drop.depth*.59))
+      const size=drop.size*Math.min(1,h*47)
+      const speed=drop.speed*Math.exp(-drag*u)
+      pose.makeScale(size,.29*size*(drop.lift-9.81*u),size)
+      pose.elements[4]=.29*size*drop.x*speed
+      pose.elements[6]=.29*size*(drop.z*speed+.44)
+      pose.setPosition(drop.x*r,h,drop.z*r+drop.depth*.86+u*.44)
+      spray.setMatrixAt(spray.count,pose)
+      const color=drop.mud?0x452a1b:drop.depth>0?0xffebc9:0xdbab7a
+      spray.setColorAt(spray.count++,tint.setHex(color).multiplyScalar(.78+drop.depth*.69))
     }
     spray.instanceMatrix.needsUpdate=true
     if(spray.instanceColor)spray.instanceColor.needsUpdate=true
@@ -196,7 +198,7 @@ export function raceField(scene,landscape,spray,soil,quality) {
   clearStandards(landscape.scene.getObjectByName('Start_bank'),0)
   clearStandards(landscape.scene.getObjectByName('Finish_bank'),finishLine)
   const lamps=lampLight(scene,landscape.scene,water,quality.compact)
-  const landing=impactWater(scene)
+  const landing=impactWater(scene,sun)
   const splashes=[0,1].map(()=>sprayMesh(spray,water.material.uniforms.normalSampler.value,water.material.uniforms,quality.tier==='low'))
   splashes.forEach(({mesh},i)=>{mesh.name='Spray '+i;scene.add(mesh)})
   const palms=coconutPalms(landscape.scene,quality.compact)

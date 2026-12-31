@@ -188,10 +188,10 @@ function caustics() {
     }`
 }
 
-function surface() {
-  return `void main(){
-      #include <logdepthbuf_fragment>
-      vec2 p=worldPosition.xz;
+function surfaceWaves() {
+  return `vec2 p=worldPosition.xz;
+      float footprintSize=length(fwidth(p));
+      float detail=1.-smoothstep(.027,.205,footprintSize);
       vec3 touch=footprint(p);
       vec2 gust=texture2D(normalSampler,p/vec2(5.4,6.9)+time*vec2(.04,-.025)).rg-.5;
       vec2 ripple=texture2D(normalSampler,p.yx/vec2(2.6,2.1)+time*vec2(-.029,.064)).gr-.5;
@@ -199,6 +199,9 @@ function surface() {
       vec2 broken=texture2D(normalSampler,p*vec2(.81,.766)+time*vec2(.064,.097)).xy-.5;
       vec3 wave=landingWave(p,broken);
       vec2 slope=gust*.105+ripple*.071+touch.xy+turbulence*(broken*.715+ripple*.39)+wave.xy;
+      // Long wind waves still break the reflection when the capillary ripples average out.
+      vec2 windRipple=texture2D(normalSampler,p/vec2(67.,106.)+time*vec2(.004,-.003)).rg-.5;
+      slope+=windRipple*.153*(1.-detail);
       vec4 trail=wakeRings(p,broken+gust*.5);
       slope+=trail.xy+broken*.29*trail.w;
       turbulence=min(1.2,turbulence+wave.z);
@@ -209,8 +212,15 @@ function surface() {
       float facing=clamp(dot(n,view),0.,1.);
       float fresnel=.082+.76*pow(1.-facing,3.63);
       fresnel*=(1.-turbulence*.346)*(1.-.77*trail.z);
-      vec2 uv=mirrorCoord.xy/mirrorCoord.w+slope*(.022+.29/range);
-      vec3 reflected=texture2D(mirrorSampler,clamp(uv,.001,.999)).rgb;
+      vec2 uv=mirrorCoord.xy/mirrorCoord.w+slope*(.022+.29/range)*mix(.55,1.,detail);
+      uv.y+=.024*windRipple.y*(1.-detail);
+      vec3 reflected=texture2D(mirrorSampler,clamp(uv,.001,.999)).rgb;`
+}
+
+function surface() {
+  return `void main(){
+      #include <logdepthbuf_fragment>
+      ${surfaceWaves()}
       // Only the surface waves move. All three strata of silt stay put.
       vec2 clayUV=mat2(.76,-.65,.65,.76)*p;
       float cloud=texture2D(bed,clayUV*vec2(.053,.034)).r;
@@ -235,7 +245,9 @@ function surface() {
       float shadow=getShadowMask();
       scatter+=vec3(.043,.022,.008)*caustic(p,n,turbulence)*shadow;
       vec3 ray=reflect(-sunDirection,n);
-      float shine=pow(max(dot(view,ray),0.),348.);
+      // Broaden unresolved glints and conserve the reflected energy.
+      float power=mix(82.,348.,detail);
+      float shine=pow(max(dot(view,ray),0.),power)*(power/348.);
       vec3 skyBounce=vec3(.034,.044,.084)*(.69+.31*cloud);
       scatter+=skyBounce*(1.-.74*shadow);
       vec3 lit=mix(scatter*(.42+.56*shadow),reflected,fresnel);

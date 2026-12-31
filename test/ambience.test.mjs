@@ -167,3 +167,35 @@ test('blue hoof sounds follow the same stagger as the lead buffalo',async t=>{
   audio.update(s,6)
   assert.equal(hooves(),1,'Missed the blue foreleg at its plant')
 })
+
+for(const colour of ['red','blue'])test('both buffaloes and the runner sound once per contact, '+colour,async t=>{
+  const {audio,s,nodes,buffers}=await setup(t)
+  const {readFile}=await import('node:fs/promises')
+  const marks=JSON.parse(await readFile(new URL('../realism/assets/Contacts.json',import.meta.url),'utf8'))
+  const contacts=marks[colour==='red'?'Red':'Indigo']
+  const initial=buffers.length
+  s.game=startHeat(colour)
+  s.game[colour].speed=10
+  const shift=colour==='red'?0:.173
+  const heard=[]
+  for(let i=0;i<=250;i++){
+    s.game[colour].x=4.21*i/250
+    const before=nodes.length
+    audio.update(s,s.time)
+    audio.update(s,s.time)
+    for(const n of nodes.slice(before)){
+      if(n.buffer && !n.loop)heard.push({clip:n.buffer,phase:(i/250+shift)%1})
+    }
+  }
+  assert.equal(heard.length,10)
+  assert.equal(buffers.length,initial)
+  for(const [i,[,,phase]] of contacts.entries()){
+    const expected=(phase-(i<8?.026:.031)+1)%1
+    const hit=heard.find(h=>Math.abs(h.phase-expected)<.0041)
+    assert.ok(hit,'Missed contact '+i)
+    const data=hit.clip.getChannelData(0)
+    const peak=Math.max(...data.map(Math.abs))
+    assert.ok(peak>.01 && peak<.24)
+    assert.equal(Math.abs(data.at(-1)),0)
+  }
+})

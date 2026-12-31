@@ -26,7 +26,9 @@ function effect(ctx,name) {
 }
 
 function hoof(ctx,index) {
-  const clip=ctx.createBuffer(1,Math.ceil(.29*ctx.sampleRate),ctx.sampleRate)
+  const runner=index>=8
+  const duration=runner?.19:index>=4?.25:.29
+  const clip=ctx.createBuffer(1,Math.ceil(duration*ctx.sampleRate),ctx.sampleRate)
   const samples=clip.getChannelData(0)
   let noise=71+index*121,water=0,mud=0
   for(let i=0;i<samples.length;i++) {
@@ -34,20 +36,22 @@ function hoof(ctx,index) {
     const t=i/ctx.sampleRate
     water+=.37*(noise/2147483648-1-water)
     mud+=.062*(water-mud)
-    const phase=(47+3*index)*t+.51*(1-Math.exp(-98*t))
-    const impact=.108*Math.sin(2*Math.PI*phase)*Math.exp(-37*t)
+    const phase=(runner?98:47+3*(index%4))*t+.51*(1-Math.exp(-98*t))
+    const impact=(runner?.026:.108)*Math.sin(2*Math.PI*phase)*Math.exp(-37*t)
     const spray=.116*(water-mud)*(1-Math.exp(-112*t))*Math.exp(-17*t)
-    samples[i]=(impact+spray)*Math.min(1,t*910,(.29-t)*60)
+    const level=index<4?1:runner?.74:.61
+    samples[i]=level*(impact+spray)*Math.min(1,t*910,(samples.length-1-i)*60/ctx.sampleRate)
   }
   return clip
 }
 
 function footfalls(from,to,team,emit) {
   if(to<=from || to-from>2)return
-  // Same four contact phases and stride length as the lead buffalo in buffalo_rig.py.
+  // Contacts.json lists the planted pose. Cue the earlier surface crossing as in spray.mjs.
   const begin=stridePhase(from,team),end=stridePhase(to,team)
-  const contacts=[.062,.46,.589,.944]
-  contacts.forEach((phase,i)=>{
+  const contacts=[.589,.46,.944,.062,.523,.394,.878,.996,.5,0]
+  contacts.forEach((plant,i)=>{
+    const phase=plant-(i<8?.026:.031)
     if(Math.floor(end-phase)>Math.floor(begin-phase))emit('hoof'+i)
   })
 }
@@ -141,7 +145,7 @@ function connectAudio(Device,bytes,onScore,abort,fail) {
     scoreOutput.connect(ctx.destination)
     for(const name of ['air','crack','kick','splash'])effects[name]=effect(ctx,name)
     for(const name of ['count','go','finish'])effects[name]=signal(ctx,name)
-    for(let i=0;i<4;i++)effects['hoof'+i]=hoof(ctx,i)
+    for(let i=0;i<10;i++)effects['hoof'+i]=hoof(ctx,i)
     ctx.decodeAudioData(bytes).then(onScore).catch(abort)
     return {ctx,output,scoreOutput,effects,field:fieldSound(output)}
   } catch(error) {
