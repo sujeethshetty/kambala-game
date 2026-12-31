@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import {ImprovedNoise} from 'three/addons/math/ImprovedNoise.js'
 import {floodedTrack,disturb} from './paddy.mjs'
 import {beadLight,sprayMesh} from './spray.mjs'
 import {rice} from './rice.mjs'
@@ -188,6 +189,41 @@ function clearStandards(bank,station) {
   }
 }
 
+// An unbroken, lower forest ridge gives the two exported ranges foreground
+// parallax. Join the last section to the first so both ends of the course work.
+function foothills(landscape,compact){
+  const material=landscape.getObjectByName('Start_bank').children.find(m=>m.material.name==='Canopy')?.material
+  if(!material)throw Error('Missing distant ridges')
+  const steps=compact?1408:2816,points=[],colour=[],faces=[]
+  const {sin,cos}=Math
+  const terrain=new ImprovedNoise()
+  for(let i=0;i<steps;i++){
+    const a=i*2*Math.PI/steps
+    const dx=sin(a),dz=cos(a)
+    const spur=18*terrain.noise(5*dx,5*dz,.43)
+    const height=3.48+2.9*terrain.noise(4*dx,4*dz,5.8)+1.63*terrain.noise(13*dx,13*dz,.31)
+    for(let j=0;j<4;j++){
+      const u=j/3,r=117+27*u+spur+9*cos(7*a)
+      const x=r*dx,z=(finishLine/2+r)*dz
+      const trees=terrain.noise(x*.56,z*.56,1.42)
+      const slope=terrain.noise(x*.072,z*.072,.72)
+      points.push(3.2+x,-1+u*(1+height+1.74*slope+.74*trees),finishLine/2+z)
+      colour.push(.025,.34+.15*trees+.06*slope,.058)
+      const k=4*i+j,next=4*((i+1)%steps)+j
+      if(j)faces.push(k-1,k,next-1,next-1,k,next)
+    }
+  }
+  const shape=new THREE.BufferGeometry()
+  shape.setAttribute('position',new THREE.Float32BufferAttribute(points,3))
+  shape.setAttribute('color',new THREE.Float32BufferAttribute(colour,3))
+  shape.setIndex(faces)
+  shape.computeVertexNormals()
+  const ridge=new THREE.Mesh(shape,material)
+  ridge.name='Wooded foothills'
+  ridge.castShadow=true
+  return ridge
+}
+
 export function raceField(scene,landscape,spray,soil,quality) {
   if(!scene?.isScene || !landscape.scene || !spray || !quality?.shadow)throw Error('Missing field elements')
   scene.fog=new THREE.FogExp2(0x8391b6,.00647)
@@ -203,7 +239,7 @@ export function raceField(scene,landscape,spray,soil,quality) {
   splashes.forEach(({mesh},i)=>{mesh.name='Spray '+i;scene.add(mesh)})
   const palms=coconutPalms(landscape.scene,quality.compact)
   landscape.scene.traverse(obj=>{if(obj.isMesh)obj.receiveShadow=true})
-  scene.add(landscape.scene,water)
+  scene.add(landscape.scene,water,foothills(landscape.scene,quality.compact))
   railFlowers(scene)
   const breeze=rice(scene,quality.compact)
   const flight=egrets(scene)

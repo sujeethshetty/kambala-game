@@ -263,32 +263,94 @@ function lens(name) {
   return sweat
 }
 
+function faces(){
+  return `
+    vec2 face=features.xy/max(features.z,.001);
+    float pixel=max(.0007,fwidth(face.y)*.52);
+    if(features.z>.85 && pixel<.026){
+      float side=abs(face.x);
+      vec2 socket=vec2(side-.032,face.y-.194);
+      float lid=.0041*(1.-features.w)*max(0.,1.-pow(abs(socket.x)/.014,2.));
+      float eye=1.-smoothstep(lid-pixel,lid+pixel,abs(socket.y-.067*socket.x));
+      eye*=1.-smoothstep(.013,.016+pixel,abs(socket.x));
+      float iris=smoothstep(.0045-pixel,.0065+pixel,length(socket));
+      vec3 pigment=mix(vec3(.014,.007,.005),vec3(.185,.128,.095),iris);
+      diffuseColor.rgb=mix(diffuseColor.rgb,pigment,eye*(1.-features.w));
+      float brow=socket.y-.013+.19*abs(socket.x);
+      float line=1.-smoothstep(.001,.004+pixel,abs(brow));
+      diffuseColor.rgb*=1.-.74*line*(1.-smoothstep(.014,.023,abs(socket.x)));
+      float lip=face.y-.12-.006*smoothstep(0.,.024,side);
+      float mouth=1.-smoothstep(.002,.006+pixel,abs(lip));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.059,.012,.009),mouth*(1.-smoothstep(.016,.026,side)));
+    }`
+}
+
 function spectator(normalMap) {
   const m=new THREE.MeshStandardMaterial({name:'Spectator',roughness:.855,vertexColors:true,
     normalMap,normalScale:new THREE.Vector2(.19,.19)})
   m.userData.passingTeam={value:new THREE.Vector2()}
   m.onBeforeCompile=shader=>{
     supporters(shader,m.userData.passingTeam)
-    shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',`
+    const varyings='varying vec2 threads; varying vec4 features;\n'
+    shader.vertexShader=varyings+'attribute vec2 portrait;\n'+shader.vertexShader.replace('#include <color_vertex>',`
       #include <color_vertex>
+      threads=vec2(uv.x,1.-uv.y);
+      features=vec4(portrait,step(.03,portrait.y),0.);
       #ifdef USE_INSTANCING_COLOR
-        vColor.rgb=color.rgb;
+        float complexion=fract(dot(instanceMatrix[3].xz,vec2(.443,.821)));
+        float blink=fract(passingTeam.x*(.174+.162*complexion)+complexion*8.73);
+        features.w=1.-smoothstep(.004,.024,abs(blink-.5));
+        vColor.rgb=color.rgb*mix(vec3(.74,.79,.82),vec3(1.33,1.22,1.16),complexion);
         if(uv.x>2.) {
           float clothLight=max(max(color.r,color.g),color.b);
-          float trim=smoothstep(.74,1.18,position.y);
+          float trim=smoothstep(.91,.99,threads.y);
           vec3 dye=mix(instanceColor.rgb,instanceColor.brg,trim);
-          vec3 cloth=mix(color.rgb,clothLight*dye,.58);
-          vColor.rgb=mix(cloth,vec3(dot(cloth,vec3(.21,.72,.07))),.28)*.88;
+          vColor.rgb=mix(color.rgb,(.15+.78*clothLight)*dye,.74);
         }
       #endif`)
+    shader.fragmentShader=varyings+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      float fabric=step(2.,threads.x);
+      float seam=threads.x*91.+2.8*sin(5.*threads.y+threads.x*13.);
+      float fold=.71+.29*smoothstep(-.93,.64,cos(seam));
+      float drape=1.-smoothstep(.84,1.,threads.y);
+      diffuseColor.rgb*=mix(1.,fold,fabric*drape*(1.-smoothstep(.75,3.,fwidth(seam))));
+      float hem=min(abs(threads.y-.225),abs(threads.y-.271)*2.);
+      float width=max(.002,fwidth(threads.y)*.55);
+      float gold=1.-smoothstep(.014-width,.014+width,hem);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.762,.441,.115),gold*fabric*.82);
+      ${faces()}`)
   }
   return m
+}
+
+// Catch a small piece of the bright sky on the eye surface. The existing
+// eyelids and the alpha mask control how much of it can be seen.
+function eyeLight(shader) {
+  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+    vec3 eyeRay=reflect(-normalize(vViewPosition),normal);
+    vec3 skyRay=transformDirectionByInverseViewMatrix(eyeRay,viewMatrix);
+    float sky=smoothstep(.035,.41,skyRay.y);
+    float catchlight=pow(saturate(dot(skyRay,normalize(vec3(-.54,.68,.49)))),28.);
+    outgoingLight+=vec3(.012,.014,.017)*sky+vec3(.47,.362,.218)*catchlight;
+    #include <opaque_fragment>`)
+}
+
+function muzzle(shader){
+  shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+    float muzzleGrain=texture2D(roughnessMap,vRoughnessMapUv*1.84).g;
+    float pores=smoothstep(.44,.81,muzzleGrain);
+    diffuseColor.rgb*=.79+.51*pores;
+    roughnessFactor=clamp(roughnessFactor+.19*(pores-.36),.29,.61);`)
+    .replace('#include <clearcoat_normal_fragment_maps>',`#include <clearcoat_normal_fragment_maps>
+    clearcoatNormal=normalize(mix(clearcoatNormal,normal,.76));`)
 }
 
 function eye(map) {
   const iris=new THREE.MeshPhysicalMaterial({name:'Cornea',map,alphaTest:.32,vertexColors:true,
     ior:1.375,specularIntensity:.177,roughness:.51})
   iris.onBeforeCompile=shader=>{
+    eyeLight(shader)
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
       float pigment=smoothstep(.059,.239,diffuseColor.g);
       diffuseColor.rgb*=mix(vec3(.28,.3,.268),vec3(.78,.771,.695),pigment);`)
@@ -307,7 +369,12 @@ function racingCloth() {
     float thread=1.-smoothstep(.012,.018+fwidth(weaveHeight),abs(stripe-.032));
     thread*=1.-smoothstep(.02,.08,fwidth(weaveHeight));
     vec3 clothHue=mix(vec3(.44,.012,.008),vec3(.021,.134,.59),blueDye);
-    diffuseColor.rgb+=clothHue*(.33+.28*yarn)*dyed;
+    float dampTie=smoothstep(1.12,1.54,restPoint.y)*dyed;
+    diffuseColor.rgb+=clothHue*(.33+.28*yarn)*dyed*(1.-.58*dampTie);
+    diffuseColor.rgb*=1.-dampTie*(.16+.24*water);
+    float twist=dot(restPoint,vec3(1230.,1680.,890.))+2.1*grain;
+    float fibre=sin(twist)*(1.-smoothstep(.65,3.14,fwidth(twist)));
+    diffuseColor.rgb*=1.+(.21*fibre+.38*(grain-.6))*(1.-dyed);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.85,.735,.424),.82*blueDye*thread*(1.-deposit));
     roughnessFactor=mix(.72+.11*yarn,roughnessFactor,dyed);`
 }
@@ -369,6 +436,12 @@ function costume(m,onStage) {
   m.normalScale.multiplyScalar(m.name==='Wool'?.938:1.36)
 }
 
+function fineDetails(source,name) {
+  if(name==='Groom'||name==='Fibres'||name==='Lash')source.side=THREE.DoubleSide
+  if(name==='Eyes')Object.assign(source,{roughness:.2,onBeforeCompile:eyeLight})
+  return source
+}
+
 function dress(source,surfaces,mudLoad,onStage) {
   const name=source.name.split('.')[0]
   if(name==='Canopy')return new THREE.MeshLambertMaterial({name,vertexColors:true})
@@ -392,11 +465,7 @@ function dress(source,surfaces,mudLoad,onStage) {
     Brass:['Wood',.16,1.41,.23,.18], Weave:['Cotton',.886,1.242,0,0],
     Palm:['Wood',.48,1.74,0,0]
   }
-  if(!properties[name]){
-    if(name==='Groom'||name==='Fibres'||name==='Lash')source.side=THREE.DoubleSide
-    if(name==='Eyes')source.roughness=.126
-    return source
-  }
+  if(!properties[name])return fineDetails(source,name)
   const [pattern,strength,gain,clearcoat,gloss]=properties[name]
   const m=new THREE.MeshPhysicalMaterial({
     name,vertexColors:true,...surfaces[pattern],color:new THREE.Color(gain,gain,gain),
@@ -417,7 +486,7 @@ function dress(source,surfaces,mudLoad,onStage) {
   if(onStage && name==='Brass')Object.assign(m,{roughness:.613,clearcoat:.04,envMapIntensity:.85})
   if(name==='Horn')Object.assign(m,{roughness:.467,ior:1.469,specularIntensity:.688})
   if(name==='Skin')Object.assign(m,{roughness:.691,ior:1.415,specularIntensity:.726})
-  if(name==='Muzzle')Object.assign(m,{roughness:.428,ior:1.374,specularIntensity:.586})
+  if(name==='Muzzle')Object.assign(m,{roughness:.463,ior:1.374,specularIntensity:.586,onBeforeCompile:muzzle})
   if(name==='Buffalo')Object.assign(m,{roughness:.762,ior:1.41,specularIntensity:.651})
   if(mudLoad && ['Buffalo','Skin','Horn'].includes(name)){
     m.onBeforeCompile=shader=>{
@@ -446,6 +515,50 @@ export async function finishSurfaces(assets,load,compact=false) {
   return {environment,soil:surfaces.Earth.map,apply}
 }
 
+// Compress only the band of curls covered by the headcloth in the bind pose.
+function tuckCurls(mesh) {
+  const {bones,boneInverses}=mesh.skeleton
+  const head=bones.findIndex(b=>b.name.startsWith('Head'))
+  if(head<0)throw Error('Missing head joint for the hair')
+  const local=boneInverses[head].clone().multiply(mesh.bindMatrix)
+  const back=local.clone().invert(),point=new THREE.Vector3()
+  const p=mesh.geometry.attributes.position
+  for(let i=0;i<p.count;i++){
+    point.fromBufferAttribute(p,i).applyMatrix4(local)
+    const {x,y,z}=point
+    if(y<.184 || y>.264)continue
+    const radius=Math.hypot(x,(z-.011)*.793)
+    if(radius<=.082)continue
+    const grip=THREE.MathUtils.smoothstep(y,.184,.2)*(1-THREE.MathUtils.smoothstep(y,.235,.264))
+    const scale=1-grip*(1-.082/radius)
+    point.set(x*scale,y,.011+(z-.011)*scale).applyMatrix4(back)
+    p.setXYZ(i,point.x,point.y,point.z)
+  }
+}
+
+// Measure the inward bend along neighbouring edges once, so the folds
+// between fingers and under the nose stay shaded as the runner moves.
+function skinCreases(mesh){
+  const {position,normal,color,skinIndex}=mesh.geometry.attributes
+  const detail=mesh.skeleton.bones.map(b=>/^(Palm[LR]|Head|Jaw)/.test(b.name))
+  const edge=new THREE.Vector3(),axis=new THREE.Vector3(),start=new THREE.Vector3()
+  const amount=new Float32Array(position.count),samples=new Uint16Array(position.count)
+  const index=mesh.geometry.index.array
+  for(let i=0;i<index.length;i++){
+    const v=index[i]
+    if(!detail[skinIndex.getX(v)])continue
+    const next=index[i%3===2?i-2:i+1]
+    edge.fromBufferAttribute(position,next).sub(start.fromBufferAttribute(position,v)).normalize()
+    amount[v]+=Math.max(0,edge.dot(axis.fromBufferAttribute(normal,v)))
+    samples[v]++
+  }
+  for(let v=0;v<position.count;v++){
+    if(!samples[v])continue
+    const shade=THREE.MathUtils.smoothstep(amount[v]/samples[v],.018,.265)
+    color.setXYZ(v,color.getX(v)*(1-.45*shade),color.getY(v)*(1-.56*shade),color.getZ(v)*(1-.59*shade))
+  }
+}
+
 function dressSubjects(assets,surfaces) {
   const cache=new Map()
   for(const [name,asset] of Object.entries(assets)){
@@ -454,6 +567,8 @@ function dressSubjects(assets,surfaces) {
     asset.scene.traverse(o=>{
       if(!o.isMesh)return
       const original=o.material
+      if(o.isSkinnedMesh && original.name==='Groom' && (name==='Red'||name==='Champion'))tuckCurls(o)
+      if(o.isSkinnedMesh && original.name==='Athlete')skinCreases(o)
       if(!cache.has(original))cache.set(original,dress(original,surfaces,asset.scene.userData.mudLoad,name.endsWith('Dance')))
       o.material=cache.get(original)
       o.receiveShadow=true

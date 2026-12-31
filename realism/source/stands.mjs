@@ -81,6 +81,53 @@ export function cheerPose(actor,index){
   }
 }
 
+function skinTone(color,uv){
+  const tint=new THREE.Color()
+  for(let i=0;i<color.count;i++){
+    if(uv.getX(i)>2 || uv.getY(i)>-.53)continue
+    tint.fromBufferAttribute(color,i)
+    if(tint.r>.056 && tint.r>3*tint.g && tint.g>1.8*tint.b)return tint
+  }
+  throw Error('Missing spectator complexion')
+}
+
+// The head inverse puts all six exported faces in the same coordinates.
+// Bake the socket, mouth and cheek shading before any cheer deforms them.
+function fitCostume(geometry,actor){
+  const {position,color,uv,cheer}=geometry.attributes
+  const slot=actor.skeleton.bones.findIndex(b=>b.name.startsWith('Head'))
+  if(slot<0)throw Error('Missing spectator head')
+  const inverse=actor.skeleton.boneInverses[slot]
+  const portrait=new THREE.Int16BufferAttribute(new Int16Array(position.count*2),2,true)
+  const skin=skinTone(color,uv)
+  const point=new THREE.Vector3(),tint=new THREE.Color()
+  const patch=(x,y)=>Math.exp(-x*x-y*y)
+  for(let i=0;i<position.count;i++){
+    // The cloth UV offset marks a few forearm triangles below the cuff.
+    if(cheer.getX(i)>.75 && position.getY(i)<1.196 && uv.getX(i)>2){
+      uv.setX(i,uv.getX(i)-4.4)
+      color.setXYZ(i,skin.r,skin.g,skin.b)
+    }
+    if(position.getY(i)<1.51 || uv.getX(i)>2)continue
+    point.fromBufferAttribute(position,i).applyMatrix4(actor.bindMatrix).applyMatrix4(inverse)
+    const x=Math.abs(point.x),y=point.y
+    if(point.z<.07 || y>.254 || x>.079)continue
+    tint.fromBufferAttribute(color,i)
+    // The small ivory and brow meshes collapse unevenly in the compact model.
+    // Give the entire socket one continuous surface for the moving eyelids.
+    if(y>.18 && y<.217 && x<.055 && point.z>.091 && (tint.r<.045 || tint.g>.39*tint.r))tint.copy(skin)
+    if(tint.r<.042 || tint.g>.38*tint.r)continue
+    portrait.setXY(i,point.x,y)
+    const socket=patch((x-.032)/.023,(y-.191)/.013)
+    const lip=patch(x/.029,(y-.118)/.008)
+    const cheek=patch((x-.044)/.024,(y-.159)/.02)
+    tint.multiplyScalar(1-.59*socket-.43*lip+.36*cheek)
+    tint.g*=1-.46*lip
+    color.setXYZ(i,tint.r,tint.g,tint.b)
+  }
+  geometry.setAttribute('portrait',portrait)
+}
+
 // The six cheer loops are baked into shared meshes. Keep the original shoulder,
 // spine and head influences so the same loop can react at each seat in turn.
 export function reactToRace(batch,actor) {
@@ -103,6 +150,7 @@ export function reactToRace(batch,actor) {
     weights.setXYZ(i,arm,body,head)
   }
   batch.geometry.setAttribute('cheer',weights)
+  fitCostume(batch.geometry,actor)
   const shadow=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking})
   shadow.onBeforeCompile=shader=>supporters(shader,clock)
   batch.customDepthMaterial=shadow
@@ -129,15 +177,19 @@ export function supporters(shader,clock) {
       float lift=smoothstep(-5.,1.5,gap)*(1.-smoothstep(3.,14.,gap));
       mat2 bend=incline(cheer.y*((.086+.093*response)*lean-(.048+.037*pulse)*lift));
       mat2 raiseArm=incline(-cheer.x*lift*(.054+.068*lag+.041*response+.039*pulse));
+      float nod=cheer.z*(.061*pulse+.119*lean-.074*lift);
+      mat2 pitch=incline(nod);
     #endif`)
     .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
     #ifdef USE_INSTANCING
-      objectNormal.yz=bend*raiseArm*objectNormal.yz;
+      objectNormal.yz=bend*raiseArm*pitch*objectNormal.yz;
       objectNormal.xz=watchAngle*objectNormal.xz;
     #endif`)
     .replace('#include <begin_vertex>',`#include <begin_vertex>
     #ifdef USE_INSTANCING
       vec2 shoulder=vec2(1.36,.042),waist=vec2(.934,0.);
+      vec2 neck=vec2(1.463,0.);
+      transformed.yz=neck+pitch*(transformed.yz-neck);
       transformed.yz=shoulder+raiseArm*(transformed.yz-shoulder);
       transformed.yz=waist+bend*(transformed.yz-waist);
       transformed.xz=watchAngle*transformed.xz;
@@ -247,6 +299,16 @@ function clusters(scene,people,r) {
   scene.add(group)
 }
 
+function separateNeighbours(people,side){
+  const row=people.filter(p=>Math.sign(p[1]-3.2)===side).sort((a,b)=>a[2]-b[2])
+  const last=Array(6).fill([0,-Infinity])
+  for(const person of row){
+    const distances=last.map(([x,z])=>Math.hypot(x-person[1],z-person[2]))
+    if(distances[person[0]]<2.4)person[0]=distances.indexOf(Math.max(...distances))
+    last[person[0]]=[person[1],person[2]]
+  }
+}
+
 export function audience(scene,seats) {
   if(!scene?.isScene || seats.length<100)throw Error('Missing spectator positions')
   let seed=216
@@ -262,5 +324,6 @@ export function audience(scene,seats) {
     people.push([model,3.2+side*depth,y+(r()-.5)*step,height,angle,stature,.872+.241*r()])
   }
   clusters(scene,people,r)
+  for(const side of [-1,1])separateNeighbours(people,side)
   return people
 }

@@ -125,12 +125,12 @@ function cheerBank(parent,model,seats,offset,compact) {
   far.layers.set(1)
   far.castShadow=far.receiveShadow=false
   const local=crowdVolume(batch),distant=crowdVolume(far)
-  const cloth=[0xffe395,0xbf8154,0x9278c1,0xf6efdd,0x63b999,0xdf72ae,0xff945f,
-    0x63abdb,0xc2de76,0xfabbb2,0xb0828e,0x93bae8,0xeab65f,0x7dd4d9]
+  const cloth=[0xe6a237,0xbc502b,0x735699,0xfff4d9,0x188571,0xbe3973,0xd27130,
+    0x3866a4,0x718342,0xf2dcc1,0x923648,0x467c9c,0xd08b31,0x25858c]
   const transforms=seats.map(([,x,y,z,yaw,size,build],i)=>({
     matrix:new THREE.Matrix4().makeRotationY(yaw).scale(new THREE.Vector3(size*build,size,size)).setPosition(x,z,-y),
     bounds:new THREE.Sphere(new THREE.Vector3(x,z+size,-y),1.36*size),
-    tint:new THREE.Color(cloth[Math.floor(i*7.63+offset)%cloth.length])
+    tint:new THREE.Color(cloth[Math.floor(i*7.63+offset)%cloth.length]).multiplyScalar(.8+.39*Math.sin(2.1*yaw+z*14+i)**2)
   }))
   const cadence=13.72+3.85*Math.sin(1.77*offset)
   parent.add(batch,far)

@@ -1,11 +1,12 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {Vector3} from 'three'
+import {Scene,ShaderLib,Vector3} from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {createShow,raceTime} from '../realism/source/show.mjs'
 import {startHeat,finishLine} from '../realism/source/heat.mjs'
 import {setting} from '../realism/source/setting.mjs'
+import {audience} from '../realism/source/stands.mjs'
 
 async function load(file){
   const data=await readFile(new URL('../realism/assets/'+file,import.meta.url))
@@ -62,11 +63,68 @@ function joinery(award,compact){
   assert.ok(faces<(compact?45000:82000),'Pavilion detail budget exceeded')
 }
 
+test('spectators on both banks keep distinct neighbours and replay the same seating',async()=>{
+  const seats=await load('Seats.json')
+  const make=async()=>{
+    const scene=new Scene()
+    scene.add((await load('Landscape.glb')).scene)
+    return audience(scene,seats)
+  }
+  const people=await make()
+  assert.deepEqual(people,await make())
+  assert.ok(people.length>550)
+  assert.equal(new Set(people.map(p=>p[0])).size,6)
+  let repeats=0
+  for(const [i,[model,x,z]] of people.entries()){
+    for(const [other,u,v] of people.slice(i+1)){
+      if(model!==other)continue
+      const separation=Math.hypot(u-x,v-z)
+      assert.ok(separation>1.7,'Identical spectators within arm’s reach')
+      if(separation<2.4)repeats++
+    }
+  }
+  assert.ok(repeats<45,repeats+' pairs wearing the same costume side by side')
+})
+
+test('the crowd keeps dyed folds, woven hems and individual skin tones in the shadow of the canopy',async()=>{
+  const show=await createShow(load,undefined,true)
+  const {scene}=show.start(startHeat(),null,16/9)
+  const seats=scene.getObjectByName('Spectators').children
+  const shader={...ShaderLib.physical,uniforms:{}}
+  seats[0].material.onBeforeCompile(shader)
+  assert.match(shader.vertexShader,/complexion/)
+  assert.match(shader.vertexShader,/blink/,'Use a different blink clock at each seat')
+  assert.match(shader.fragmentShader,/iris/,'Missing eyes on the crowd')
+  assert.match(shader.fragmentShader,/hem/)
+  assert.match(shader.fragmentShader,/fold/)
+})
+
+function checkFoothills(scene,compact){
+  const ridge=scene.getObjectByName('Wooded foothills')
+  assert.ok(ridge?.isMesh && ridge.layers.isEnabled(0),'Missing low ridge and its reflection')
+  const {position,normal,color}=ridge.geometry.attributes
+  const greens=Array.from({length:color.count},(_,i)=>color.getY(i))
+  assert.ok(Math.max(...greens)-Math.min(...greens)>.1,'The foothills need distinct stands of trees')
+  assert.ok(ridge.geometry.index.count/3<=(compact?9000:18000))
+  assert.ok(position.array.every(Number.isFinite) && normal.array.every(Number.isFinite))
+  const point=new Vector3()
+  for(let i=0;i<position.count;i++){
+    point.fromBufferAttribute(position,i)
+    const end=Math.max(0,-point.z,point.z-finishLine)
+    assert.ok(Math.hypot(point.x-3.2,end)>55,'Hills crossed the paddy')
+  }
+  const shader={...ShaderLib.lambert,uniforms:{}}
+  ridge.material.onBeforeCompile(shader)
+  assert.equal(shader.uniforms.sunAxis,scene.getObjectByName('Flooded lanes').material.uniforms.sunDirection)
+  assert.match(shader.fragmentShader,/valleyMist/)
+}
+
 for(const compact of [false,true])test('open paddy and award architecture on '+(compact?'compact':'full')+' cameras',async()=>{
   const quality=compact?{compact,water:640,shadow:1024}:undefined
   const show=await createShow(load,quality)
   const {scene}=show.start(startHeat(),null,16/9)
   clearOpening(scene)
+  checkFoothills(scene,compact)
   assert.match(scene.getObjectByName('Sky').material.fragmentShader,/fwidth\(p\)/,
     'Cloud octaves should fade at the pixel limit')
   const roof=scene.getObjectByName('Festival awnings').children[0].children[0]

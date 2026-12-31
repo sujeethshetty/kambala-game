@@ -69,6 +69,7 @@ test('sweat and cloth follow exertion, replay exactly and reset at the line',asy
       assert.match(shader.fragmentShader,/roughnessFactor=mix\(.*wetCoat\)/,'Vary roughness with damp hair')
       assert.match(shader.fragmentShader,/diffuseColor\.rgb\*=.*wetCoat/,'Darken patches of soaked hair')
     }
+    if(name==='Weave')assert.match(shader.fragmentShader,/fwidth\(twist\)/,'Filter the rope fibres at distance')
     assert.doesNotMatch(shader.fragmentShader,/floor\(patchUV\)/,'Visible grid of mud spots')
     if(name==='Athlete')assert.match(shader.fragmentShader,/runnels.y\+=.*runTime/)
   }
@@ -84,6 +85,51 @@ test('sweat and cloth follow exertion, replay exactly and reset at the line',asy
   assert.equal(runTime.value,0)
 })
 
+test('the red runner’s curls sit inside the wrap in the race and at the cup lift',async()=>{
+  const Red={scene:await rig('Red')},Champion={scene:await rig('Champion')}
+  await finishSurfaces({Red,Champion,Landscape:{}},bytes,true)
+  for(const {scene} of [Red,Champion]){
+    const hair=scene.getObjectsByProperty('isSkinnedMesh',true).find(o=>o.material.name==='Groom')
+    const head=hair.skeleton.bones.findIndex(b=>b.name.startsWith('Head'))
+    const p=hair.geometry.attributes.position,v=new Vector3()
+    let crown=0
+    for(let i=0;i<p.count;i++){
+      v.fromBufferAttribute(p,i).applyMatrix4(hair.bindMatrix).applyMatrix4(hair.skeleton.boneInverses[head])
+      if(v.y>.27)crown++
+      if(v.y<.204 || v.y>.228)continue
+      assert.ok(Math.hypot(v.x,(v.z-.011)*.793)<.085,'Hair through the forehead cloth')
+    }
+    assert.ok(crown>9000,'Lost the curls above the band')
+  }
+})
+
+test('runner creases follow the grip and face without changing joint weights or sweat masks',async()=>{
+  const scene=await rig('Indigo')
+  const skin=scene.getObjectsByProperty('isSkinnedMesh',true).find(o=>o.material.name==='Athlete')
+  const {color,skinIndex,skinWeight}=skin.geometry.attributes
+  const before=color.clone(),weights=skinWeight.array.slice()
+  await finishSurfaces({Indigo:{scene},Landscape:{}},bytes,true)
+  const changed=new Set()
+  for(let i=0;i<color.count;i++){
+    assert.equal(color.getW(i),before.getW(i))
+    if(color.getX(i)<before.getX(i)*.96)changed.add(skin.skeleton.bones[skinIndex.getX(i)].name)
+  }
+  assert.deepEqual(skinWeight.array,weights)
+  assert.deepEqual(changed,new Set(['PalmL','PalmR','Head_2','Jaw']))
+})
+
+test('eye reflections stay on the corneas and the muzzle uses the skin grain',async()=>{
+  const scene=await rig('Red')
+  await finishSurfaces({Red:{scene},Landscape:{}},bytes,true)
+  const cast=scene.getObjectsByProperty('isSkinnedMesh',true)
+  for(const name of ['Eyes','Cornea','Muzzle','Skin']){
+    const shader={...ShaderLib.physical,uniforms:{}}
+    cast.find(o=>o.material.name===name).material.onBeforeCompile(shader)
+    if(name==='Muzzle')assert.match(shader.fragmentShader,/muzzleGrain/)
+    else assert.equal(shader.fragmentShader.includes('catchlight'),name!=='Skin')
+  }
+})
+
 test('each spectator raises the rigged arms, with matching shadows and planted feet',async()=>{
   const crowd=await rig('Crowd')
   const actors=crowd.getObjectsByProperty('isSkinnedMesh',true)
@@ -93,7 +139,20 @@ test('each spectator raises the rigged arms, with matching shadows and planted f
     actor.material.userData.passingTeam=clock
     const batch=new InstancedMesh(actor.geometry.clone(),actor.material,1)
     stands.reactToRace(batch,actor)
+    const skin=actor.geometry.attributes.color
+    const painted=batch.geometry.attributes.color
+    const shaded=Array.from({length:skin.count},(_,i)=>i).filter(i=>skin.getX(i)!==painted.getX(i))
+    assert.ok(shaded.length>60,'Missing cheek and eye socket shading')
+    assert.ok(shaded.every(i=>actor.geometry.attributes.position.getY(i)>1.49 || actor.geometry.attributes.uv.getX(i)>2))
     const {position,cheer}=batch.geometry.attributes
+    const portrait=batch.geometry.attributes.portrait
+    assert.ok(portrait?.count===position.count && portrait.normalized)
+    assert.ok(portrait.array.some(v=>v>0),'Missing face coordinates')
+    for(let i=0;i<position.count;i++){
+      if(portrait.getY(i))assert.ok(position.getY(i)>1.49)
+      if(cheer.getX(i)>.75 && position.getY(i)<1.185)
+        assert.ok(batch.geometry.attributes.uv.getX(i)<2,'Blouse extends through the gold cuff')
+    }
     assert.ok(cheer?.normalized && cheer.count===position.count)
     assert.ok(cheer.array.includes(255))
     checkInfluence(actor,cheer)
@@ -101,6 +160,7 @@ test('each spectator raises the rigged arms, with matching shadows and planted f
     batch.customDepthMaterial.onBeforeCompile(shader)
     assert.equal(shader.uniforms.passingTeam,clock)
     assert.match(shader.vertexShader,/cheer\.x/)
+    assert.match(shader.vertexShader,/nod/,'Head reactions must also move the shadow')
   }
 })
 

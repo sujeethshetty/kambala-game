@@ -77,6 +77,33 @@ function air(shader,field) {
       gl_FragColor.rgb=mix(scattered,distantColour,transmittance);`)
 }
 
+// The export marks the two ranges with separate vertex colours. Fog should
+// fill the valleys without flattening the sunlit slopes into one silhouette.
+function ridges(shader){
+  shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
+    vec3 land=cameraPosition+hazeRay;
+    float low=step(.14,vColor.g);
+    float farRange=step(.064,vColor.r);
+    vec3 q=land*vec3(.0029,.002,.0029);
+    float gully=texture(mist,q).r;
+    float forest=texture(mist,q*4.1+.093*gully).r;
+    float brush=texture(mist,q*17.7+.022*forest).r;
+    vec3 slopeNormal=transformDirectionByInverseViewMatrix(normal,viewMatrix);
+    float slope=dot(slopeNormal,sunAxis)*mix(1.,.36,low)+.93*(gully-.5)+.45*(forest-.5);
+    float light=smoothstep(-.15,.55,slope);
+    float sunward=pow(max(0.,dot(normalize(hazeRay),sunAxis)),7.);
+    vec3 airColour=mix(vec3(.238,.267,.441),vec3(.714,.369,.205),sunward);
+    vec3 wood=mix(vec3(.022,.05,.082),vec3(.026,.082,.057),low);
+    wood+=vec3(.157,.103,.052)*light*(.52+.54*sunward);
+    wood*=.21+.48*gully+.46*forest+.64*brush;
+    wood*=mix(1.,.32+2.*vColor.g,low);
+    float valleyMist=1.-smoothstep(.0,4.8+3.*farRange,land.y+3.6*(gully-.5)+1.33*(forest-.5));
+    float distanceHaze=smoothstep(76.,378.,length(hazeRay));
+    float veil=.213+.17*farRange-.11*low+.21*distanceHaze;
+    veil+=valleyMist*(.72-veil);
+    gl_FragColor.rgb=mix(wood,airColour,veil);`)
+}
+
 function warmBank(shader,atlas) {
   shader.uniforms.bankLamps=atlas
   shader.fragmentShader=shader.fragmentShader
@@ -228,6 +255,7 @@ function finish(material,field,bank) {
         'diffuseColor.rgb*=texture2D(map,vMapUv).rrr;')
     }
     shader.fragmentShader=shader.fragmentShader.replace('#include <lights_pars_begin>',light)
+    if(field && material.name==='Canopy')ridges(shader)
     if(field)air(shader,field)
     if(bank)warmBank(shader,field.bankLamps)
     if(bank && material.name==='Clay')trampledBank(shader)
